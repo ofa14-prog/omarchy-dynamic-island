@@ -10,7 +10,10 @@ Page {
   property int pickMinutes: 5
   property double lastDurationMs: 300000
 
-  implicitHeight: timer.active ? 120 : 146
+  implicitHeight: timer.active ? 120 : 156
+
+  // A theme color with an alpha, so tints follow the light/dark palette.
+  function tinted(c, a) { return Qt.rgba(c.r, c.g, c.b, a) }
 
   // ---------------------------------------------------------------- running
   Item {
@@ -53,6 +56,8 @@ Page {
       anchors.verticalCenter: parent.verticalCenter
       spacing: 0
       Label {
+        // Bounded so a long label (config / IPC) elides instead of running under the buttons.
+        width: Math.min(implicitWidth, Math.max(60, buttons.x - dial.x - dial.width - 18 - 12))
         text: timer.ringing ? I18n.t("Süre doldu") : timer.mode === "stopwatch" ? I18n.t("Kronometre") : (timer.label || I18n.t("Zamanlayıcı"))
         font.pixelSize: 13
         color: timer.ringing ? Theme.red : Theme.secondary
@@ -64,11 +69,12 @@ Page {
         tabular: true
         color: timer.ringing ? Theme.red : Theme.orange
         Accessible.role: Accessible.StaticText
-        Accessible.name: (timer.mode === "stopwatch" ? I18n.t("Geçen süre ") : I18n.t("Kalan süre ")) + text
+        Accessible.name: (timer.mode === "stopwatch" ? I18n.t("Geçen süre %1") : I18n.t("Kalan süre %1")).arg(text)
       }
     }
 
     Column {
+      id: buttons
       anchors.right: parent.right
       anchors.verticalCenter: parent.verticalCenter
       spacing: 8
@@ -81,7 +87,12 @@ Page {
           text: "+1"
           fontSize: 14
           accessibleName: I18n.t("Bir dakika ekle")
-          onClicked: { timer.addSeconds(60); if (timer.ringing || timer.paused && timer.remainingMs > 0) timer.togglePause() }
+          onClicked: {
+            // After the ring the timer is paused at zero: +1 restarts it. A timer the user paused stays paused.
+            var wasRinging = timer.ringing
+            timer.addSeconds(60)
+            if (wasRinging && timer.paused && timer.remainingMs > 0) timer.togglePause()
+          }
         }
         IslandButton {
           visible: !timer.ringing
@@ -89,7 +100,7 @@ Page {
           icon: timer.paused ? "play" : "pause"
           iconSize: 20
           tint: Theme.orange
-          fillColor: Qt.rgba(1, 0.62, 0.04, 0.18)
+          fillColor: page.tinted(Theme.orange, 0.18)
           accessibleName: timer.paused ? I18n.t("Devam et") : I18n.t("Duraklat")
           onClicked: timer.togglePause()
         }
@@ -99,7 +110,7 @@ Page {
           icon: "restart"
           iconSize: 20
           tint: Theme.orange
-          fillColor: Qt.rgba(1, 0.62, 0.04, 0.18)
+          fillColor: page.tinted(Theme.orange, 0.18)
           accessibleName: I18n.t("Tekrarla")
           onClicked: timer.startCountdown(page.lastDurationMs / 1000, timer.label)
         }
@@ -110,7 +121,7 @@ Page {
           prominent: timer.ringing
           tint: timer.ringing ? Theme.fg : Theme.fg
           accessibleName: timer.ringing ? I18n.t("Tamam") : I18n.t("İptal")
-          hint: "Esc"
+          hint: timer.ringing ? "Esc" : ""
           onClicked: { timer.ringing ? timer.dismissRing() : timer.cancel(); if (!timer.active) island.collapse() }
         }
       }
@@ -138,6 +149,7 @@ Page {
         anchors.verticalCenter: parent.verticalCenter
         size: 44
         icon: "minus"
+        iconSize: 20
         accessibleName: I18n.t("Bir dakika azalt")
         onClicked: page.pickMinutes = Math.max(1, page.pickMinutes - (page.pickMinutes > 10 ? 5 : 1))
       }
@@ -145,8 +157,8 @@ Page {
         anchors.centerIn: parent
         Label {
           anchors.horizontalCenter: parent.horizontalCenter
-          text: page.pickMinutes + ":00"
-          font.pixelSize: 42
+          text: timer.format(page.pickMinutes * 60000, false)
+          font.pixelSize: 40
           font.weight: Font.Bold
           tabular: true
           color: Theme.orange
@@ -156,7 +168,7 @@ Page {
         anchors.centerIn: parent
         width: 140; height: parent.height
         Accessible.role: Accessible.SpinBox
-        Accessible.name: I18n.t("Süre ") + I18n.count(page.pickMinutes, "minute")
+        Accessible.name: I18n.t("Süre %1").arg(I18n.count(page.pickMinutes, "minute"))
       }
       IslandButton {
         anchors.right: start.left
@@ -164,6 +176,7 @@ Page {
         anchors.verticalCenter: parent.verticalCenter
         size: 44
         icon: "plus"
+        iconSize: 20
         accessibleName: I18n.t("Bir dakika artır")
         onClicked: page.pickMinutes = Math.min(180, page.pickMinutes + (page.pickMinutes >= 10 ? 5 : 1))
       }
@@ -190,7 +203,7 @@ Page {
           required property int modelData
           size: 32
           fontSize: 13
-          text: modelData + I18n.t(" dk")
+          text: modelData  // the unit is in accessibleName and the big readout
           tint: page.pickMinutes === modelData ? Theme.orange : Theme.fg
           accessibleName: I18n.count(modelData, "minute")
           onClicked: page.pickMinutes = modelData

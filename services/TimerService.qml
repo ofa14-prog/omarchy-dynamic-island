@@ -1,5 +1,6 @@
 import QtQuick
 import Quickshell
+import "../components"
 
 // Countdown timer and stopwatch. Wall-clock based, so pausing the shell or a
 // slow frame never drifts the time.
@@ -28,7 +29,7 @@ Item {
     var h = Math.floor(total / 3600), m = Math.floor((total % 3600) / 60), s = total % 60
     var pad = n => (n < 10 ? "0" : "") + n
     var out = h > 0 ? h + ":" + pad(m) + ":" + pad(s) : m + ":" + pad(s)
-    if (tenths && h === 0 && m < 10) out += "," + Math.floor((ms % 1000) / 100)
+    if (tenths && h === 0 && m < 10) out += Qt.locale(I18n.localeFor(I18n.lang)).decimalPoint + Math.floor((ms % 1000) / 100)
     return out
   }
 
@@ -103,7 +104,8 @@ Item {
     onRunningChanged: count = 0
     onTriggered: {
       if (count++ >= 5) { stop(); return }
-      Quickshell.execDetached(["pw-play", "/usr/share/sounds/freedesktop/stereo/alarm-clock-elapsed.oga"])
+      // pw-play, else paplay; silent when neither exists (the notification still fires).
+      Quickshell.execDetached(["sh", "-c", "f=/usr/share/sounds/freedesktop/stereo/alarm-clock-elapsed.oga; command -v pw-play >/dev/null && exec pw-play \"$f\"; command -v paplay >/dev/null && exec paplay \"$f\"; exit 0"])
     }
   }
 }

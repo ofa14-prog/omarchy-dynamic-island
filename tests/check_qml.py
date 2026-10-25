@@ -30,8 +30,28 @@ for qml in sorted(root.rglob("*.qml")):
             bad.append(f"{qml.relative_to(root)}:{i + 1} (StyledText outside ShimmerText)")
         elif "RichText" in body or "AutoText" in body or "MarkdownText" in body:
             bad.append(f"{qml.relative_to(root)}:{i + 1} (rich text format)")
+# Drag.active must stay a binding: an assignment (e.g. in onReleased) removes it.
+for qml in sorted(root.rglob("*.qml")):
+    for i, line in enumerate(qml.read_text().split("\n")):
+        if re.search(r"Drag\.active\s*=[^=]", line) and "Qt.binding" not in line:
+            bad.append(f"{qml.relative_to(root)}:{i + 1} (assigns Drag.active, which destroys its binding)")
+
 if bad:
-    print("Text items without an explicit safe textFormat:")
+    print("Text items without an explicit safe textFormat / other violations:")
     print("\n".join("  " + b for b in bad))
     sys.exit(1)
+
+# Warnings only: hardcoded colors in pages should be Theme tokens (they ignore light mode).
+hard = []
+for qml in sorted((root / "pages").rglob("*.qml")):
+    for i, line in enumerate(qml.read_text().split("\n")):
+        if line.lstrip().startswith("//"):
+            continue
+        if re.search(r"Qt\.rgba\(\s*[\d.]+\s*,\s*[\d.]+\s*,\s*[\d.]+", line) or re.search(r'"#[0-9a-fA-F]{6,8}"', line):
+            if '"#ffffff"' in line.lower():
+                continue  # switch knob
+            hard.append(f"{qml.relative_to(root)}:{i + 1}")
+if hard:
+    print(f"warning: {len(hard)} hardcoded color(s) in pages (use Theme tokens):")
+    print("\n".join("  " + h for h in hard))
 print("qml: every Text sets a safe textFormat")

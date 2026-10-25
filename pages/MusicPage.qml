@@ -52,7 +52,7 @@ Page {
         visible: music.album !== ""
         text: music.album
         font.pixelSize: 12
-        color: Theme.tertiary
+        color: Theme.light ? Theme.secondary : Theme.tertiary   // tertiary is too faint on white
       }
     }
 
@@ -74,17 +74,23 @@ Page {
     anchors.topMargin: 16
     width: parent.width
     height: 24
-    visible: music.length > 0
+    visible: music.available
+    opacity: music.length > 0 ? 1 : 0.35   // a stream has no length: a dimmed bar instead of a gap
 
     property bool dragging: false
+    property real seekedFraction: 0
     property real dragFraction: 0
-    readonly property real fraction: dragging ? dragFraction : (music.length > 0 ? music.position / music.length : 0)
+    readonly property real fraction: dragging ? dragFraction : seekHold.running ? seekedFraction : (music.length > 0 ? music.position / music.length : 0)
+
+    // After a seek the bar stays where it was dropped until the player reports the new position.
+    Timer { id: seekHold; interval: 450 }
 
     Label {
       id: elapsed
       anchors.left: parent.left
       anchors.verticalCenter: parent.verticalCenter
-      width: 58
+      width: 64
+      visible: music.length > 0
       text: island.timer.format(scrub.fraction * music.length * 1000, false)
       font.pixelSize: 12
       tabular: true
@@ -95,6 +101,7 @@ Page {
       anchors.right: parent.right
       anchors.verticalCenter: parent.verticalCenter
       width: 64
+      visible: music.length > 0
       horizontalAlignment: Text.AlignRight
       text: "-" + island.timer.format((1 - scrub.fraction) * music.length * 1000, false)
       font.pixelSize: 12
@@ -135,10 +142,21 @@ GlassSheen { strength: 0.6 }
         cursorShape: music.canSeek ? Qt.PointingHandCursor : Qt.ArrowCursor
         preventStealing: true
         function fractionAt(x) { return Math.max(0, Math.min(1, x / width)) }
-        onPressed: mouse => { scrub.dragging = true; scrub.dragFraction = fractionAt(mouse.x) }
+        onPressed: mouse => { track.forceActiveFocus(); scrub.dragging = true; scrub.dragFraction = fractionAt(mouse.x) }
         onPositionChanged: mouse => { if (scrub.dragging) scrub.dragFraction = fractionAt(mouse.x) }
-        onReleased: { music.seek(scrub.dragFraction * music.length); scrub.dragging = false }
+        onReleased: { music.seek(scrub.dragFraction * music.length); scrub.seekedFraction = scrub.dragFraction; seekHold.restart(); scrub.dragging = false }
         onCanceled: scrub.dragging = false
+      }
+
+      // Keyboard focus ring, as on IslandButton.
+      Rectangle {
+        anchors.fill: parent
+        anchors.margins: -2
+        radius: height / 2
+        color: "transparent"
+        border.width: 2
+        border.color: Theme.blue
+        visible: track.activeFocus
       }
 
       Accessible.role: Accessible.Slider
@@ -161,7 +179,7 @@ GlassSheen { strength: 0.6 }
       size: 46; iconSize: 24
       icon: "prev"
       filled: false
-      enabled2: music.canPrevious || music.canSeek
+      enabled2: music.available && (music.canPrevious || music.canSeek)
       accessibleName: I18n.t("Önceki parça")
       onClicked: music.previous()
     }
@@ -169,6 +187,7 @@ GlassSheen { strength: 0.6 }
       size: 52; iconSize: 30
       icon: music.playing ? "pause" : "play"
       filled: false
+      enabled2: music.available
       accessibleName: music.playing ? I18n.t("Duraklat") : I18n.t("Oynat")
       hint: I18n.t("Boşluk")
       onClicked: music.togglePlaying()
@@ -194,6 +213,7 @@ GlassSheen { strength: 0.6 }
     visible: music.choices.length > 1
     anchors.left: parent.left
     anchors.verticalCenter: transport.verticalCenter
+    z: 11   // above the click-away overlay, so right-click / wheel still cycle while the list is open
     width: Math.min(124, chipRow.implicitWidth + 22)
     height: 30
     radius: 15
@@ -238,7 +258,7 @@ GlassSheen { strength: 0.6 }
       onWheel: wheel => music.cycle()
     }
     Accessible.role: Accessible.ComboBox
-    Accessible.name: I18n.t("Oynatıcı: ") + music.nameOf(music.player)
+    Accessible.name: I18n.t("Oynatıcı: %1").arg(music.nameOf(music.player))
     Accessible.description: I18n.t("%1 oynatıcı var. Tıkla: listeyi aç. Sağ tık: sıradaki.").arg(music.choices.length)
     Accessible.onPressAction: page.pickerOpen = !page.pickerOpen
   }

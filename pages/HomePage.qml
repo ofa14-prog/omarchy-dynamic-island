@@ -41,11 +41,11 @@ Page {
       anchors.horizontalCenter: parent.horizontalCenter
       text: gauge.caption
       font.pixelSize: 11
-      color: Theme.tertiary
+      color: Theme.light ? Theme.secondary : Theme.tertiary   // tertiary is too faint on white
       horizontalAlignment: Text.AlignHCenter
     }
     Accessible.role: Accessible.ProgressBar
-    Accessible.name: caption + I18n.t(" yüzde ") + Math.round(value * 100)
+    Accessible.name: I18n.t("%1 yüzde %2").arg(caption).arg(Math.round(value * 100))
   }
 
   Column {
@@ -64,13 +64,13 @@ Page {
         anchors.verticalCenter: parent.verticalCenter
         spacing: 2
         Label {
-          text: Qt.formatTime(new Date(island.nowMs), "HH:mm")
+          text: island.clockText   // follows the clockFormat setting, like the island
           font.pixelSize: 34
           font.weight: Font.Bold
           tabular: true
         }
         Label {
-          text: Qt.locale(island.localeName).toString(new Date(island.nowMs), "dddd, d MMMM")
+          text: Qt.locale(island.localeName).toString(new Date(island.nowMs), I18n.t("dddd, d MMMM"))
           font.pixelSize: 13
           color: Theme.secondary
         }
@@ -92,6 +92,7 @@ Page {
           spacing: 6
           // Theme: Normal or Liquid Glass; click for the list.
           Rectangle {
+            id: themeButton
             width: 28; height: 28
             radius: 14
             color: themeMouse.containsMouse || page.themeOpen ? Theme.fillHover : Theme.fill
@@ -220,7 +221,7 @@ GlassSheen {}
       width: parent.width
       height: 46
       radius: 23
-      color: Qt.rgba(1, 0.27, 0.23, 0.14)
+      color: Qt.rgba(Theme.red.r, Theme.red.g, Theme.red.b, 0.14)
       Row {
         anchors.left: parent.left
         anchors.leftMargin: 18
@@ -233,7 +234,7 @@ GlassSheen {}
         }
         Label {
           anchors.verticalCenter: parent.verticalCenter
-          text: I18n.t("Ekran kaydı  ") + island.timer.format(island.nowMs - island.recording.startedAt, false)
+          text: I18n.t("Ekran kaydı %1").arg(island.timer.format(island.nowMs - island.recording.startedAt, false))
           font.pixelSize: 14
           strong: true
           tabular: true
@@ -259,10 +260,15 @@ GlassSheen {}
       id: usageFlow
       width: parent.width
       spacing: 10
-      readonly property var shown: page.usageAgents.filter(id => {
+      readonly property var candidate: page.usageAgents.filter(id => {
         var u = island.agents.usageOf(id)
         return u.session >= 0 || u.weekly >= 0
       })
+      // Only replaced when the set of cards changes, so the delegates (and logos)
+      // are not rebuilt on every usage update.
+      property var shown: []
+      onCandidateChanged: if (candidate.join("|") !== shown.join("|")) shown = candidate
+      Component.onCompleted: shown = candidate
       visible: shown.length > 0
       Repeater {
         model: usageFlow.shown
@@ -374,6 +380,13 @@ GlassSheen {}
 
   }
 
+  // The click-away overlays sit above the theme / language buttons. A click that
+  // lands on the other button switches popups in one click.
+  function overButton(item, mouse, overlay) {
+    var p = overlay.mapToItem(item, mouse.x, mouse.y)
+    return p.x >= 0 && p.y >= 0 && p.x <= item.width && p.y <= item.height
+  }
+
   // ---- language list
   property bool langOpen: false
   onShownChanged: if (!shown) { langOpen = false; themeOpen = false }
@@ -382,12 +395,13 @@ GlassSheen {}
     anchors.fill: parent
     visible: page.langOpen
     z: 9
-    onClicked: page.langOpen = false
+    id: langAway
+    onClicked: mouse => { page.langOpen = false; if (page.overButton(themeButton, mouse, langAway)) page.themeOpen = true }
   }
   Rectangle {
     z: 10
     anchors.right: parent.right
-    y: 64
+    y: Math.max(0, Math.min(64, page.height - height))   // never clipped on a short page
     width: 176
     height: langList.implicitHeight + 12
     radius: 16
@@ -465,12 +479,13 @@ GlassSheen {}
     anchors.fill: parent
     visible: page.themeOpen
     z: 9
-    onClicked: page.themeOpen = false
+    id: themeAway
+    onClicked: mouse => { page.themeOpen = false; if (page.overButton(langButton, mouse, themeAway)) page.langOpen = true }
   }
   Rectangle {
     z: 10
     anchors.right: parent.right
-    y: 64
+    y: Math.max(0, Math.min(64, page.height - height))
     width: 196
     height: themeList.implicitHeight + 12
     radius: 16

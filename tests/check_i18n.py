@@ -29,6 +29,33 @@ for lang in ("en", "es", "ru"):
         print(f"{lang}: {len(missing)} missing")
         for s in missing:
             print("   ", json.dumps(s, ensure_ascii=False))
+
+# Table quality: empty values and %N placeholders must match the key.
+def holes(s):
+    return sorted(re.findall(r"%\d", s))
+
+for lang in ("en", "es", "ru"):
+    for key, val in tables.get(lang, {}).items():
+        if not val.strip():
+            bad += 1
+            print(f"{lang}: empty value for {json.dumps(key, ensure_ascii=False)}")
+        elif holes(key) != holes(val):
+            bad += 1
+            print(f"{lang}: placeholders differ: {json.dumps(key, ensure_ascii=False)} -> {json.dumps(val, ensure_ascii=False)}")
+
+# Warnings only: keys nothing uses, and keys whose edge whitespace editors strip.
+every = set().union(*(set(t) for t in tables.values()))
+stale = sorted(every - used)
+if stale:
+    print(f"warning: {len(stale)} unused key(s) (stale, or used through a variable):")
+    for s in stale:
+        print("   ", json.dumps(s, ensure_ascii=False))
+fragile = sorted(k for k in used if k != k.strip() and "%" not in k)
+if fragile:
+    print(f"warning: {len(fragile)} key(s) with leading/trailing space (prefer a %1 template):")
+    for s in fragile:
+        print("   ", json.dumps(s, ensure_ascii=False))
+
 if bad:
     sys.exit(1)
 print(f"i18n: {len(used)} strings, all translated to en, es, ru")
