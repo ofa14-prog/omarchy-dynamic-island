@@ -839,10 +839,11 @@ Item {
     var v = cfg("compactHeight")
     if (typeof v === "number" && v > 0) return v
     if (!barGeom) return 34
-    // Floating "island" bars leave a gap above their pills: match the pill.
+    // Floating "island" bars leave a gap above their pills: match the pill
+    // (Islands: 8 px above, the pill runs to 1 px off the surface's bottom).
     // Slim bars (Omarchy's stock bar is 26–30 px): a little air above and
     // below so the island floats in the bar instead of filling it.
-    return barGeom.h >= 40 ? Math.min(38, barGeom.h - 7) : Math.max(22, barGeom.h - 4)
+    return barGeom.h >= 40 ? Math.min(38, barGeom.h - 9) : Math.max(22, barGeom.h - 4)
   }
   readonly property int topY: {
     var v = cfg("topOffset")
