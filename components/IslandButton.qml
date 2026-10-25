@@ -2,8 +2,11 @@ import QtQuick
 
 // The island's one button. Circular when it only carries an icon, a capsule
 // when it has text. Icon and label are measured and centered as one block, so
-// they sit in the optical middle of the control. Presses sink with a spring
-// like iOS controls, keyboard focus draws a ring, Enter/Space activate it.
+// they sit in the optical middle of the control. Normal look: hovering grows
+// the whole button a little, a press sinks it, both on a spring. Liquid
+// Glass: the glass swells on hover with a glint under the pointer, and a
+// press lifts the button while light blooms from the touch point (see
+// GlassSheen). Keyboard focus draws a ring, Enter/Space activate it.
 FocusScope {
   id: button
 
@@ -70,9 +73,12 @@ FocusScope {
       fill: button.prominent ? button.tint : button.fillColor
       lit: button.hovered
       pressed: button.down
+      pointer: mouse.containsMouse || mouse.pressed ? Qt.point(mouse.mouseX, mouse.mouseY) : null
       strength: button.prominent ? 0.8 : 1
     }
-    scale: button.down ? 0.92 : 1
+    readonly property bool glassy: Theme.glass && (button.filled || button.prominent)
+    scale: glassy ? (button.down ? 1.05 : 1)
+      : button.down ? 0.92 : button.hovered ? 1.06 : 1
 
     Behavior on color { ColorAnimation { duration: Theme.ms(140) } }
     Behavior on scale {
