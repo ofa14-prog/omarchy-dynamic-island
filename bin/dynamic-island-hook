@@ -283,7 +283,7 @@ def send_line(msg):
     try:
         sock.settimeout(0.5)
         sock.connect(SOCK)
-        sock.sendall((json.dumps(msg, ensure_ascii=False) + "\n").encode())
+        sock.sendall((json.dumps(msg) + "\n").encode())
         sock.settimeout(1.0)
         sock.recv(16)
     finally:
@@ -357,7 +357,7 @@ def main():
         # Wait for the island's "ok" so the line is read before we hang up;
         # closing straight after sending can drop it on the island side.
         try:
-            sock.sendall((json.dumps(msg, ensure_ascii=False) + "\n").encode())
+            sock.sendall((json.dumps(msg) + "\n").encode())
             sock.settimeout(1.0)
             sock.recv(16)
         except OSError:
@@ -369,7 +369,7 @@ def main():
     # Blocking request: wait for the island's verdict line.
     msg["request"] = f"{agent}-{os.getpid()}-{msg['session'][:8]}"
     try:
-        sock.sendall((json.dumps(msg, ensure_ascii=False) + "\n").encode())
+        sock.sendall((json.dumps(msg) + "\n").encode())
         sock.settimeout(None)
         buf = b""
         while b"\n" not in buf:
@@ -401,4 +401,7 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except Exception:  # noqa: BLE001 - a hook must never break the agent: no verdict = terminal prompt
+        sys.exit(0)

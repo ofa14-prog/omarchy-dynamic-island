@@ -11,6 +11,17 @@ exact=0 find_only=0
 
 clients=$(hyprctl clients -j 2>/dev/null) || exit 1
 
+window_of() {  # pid -> address of the window that pid (or an ancestor) belongs to
+  local pid=$1 n=0 addr
+  while [[ $pid =~ ^[0-9]+$ && $pid -gt 1 && $n -lt 16 ]]; do
+    addr=$(jq -r --argjson p "$pid" 'first(.[] | select(.pid == $p)).address // empty' <<<"$clients")
+    [[ -n $addr ]] && { echo "$addr"; return 0; }
+    pid=$(sed -n 's/^.*) [A-Za-z] \([0-9]*\) .*$/\1/p' "/proc/$pid/stat" 2>/dev/null)
+    n=$((n + 1))
+  done
+  return 1
+}
+
 address=""
 for pid in "$@"; do
   [[ $pid =~ ^[0-9]+$ ]] || continue
@@ -18,10 +29,28 @@ for pid in "$@"; do
   [[ -n $address ]] && break
 done
 
-# Single-process terminals (one server, many windows) never match the chain;
-# fall back to the window Omarchy launches agents in.
+# tmux: the server is daemonised, so the chain stops there. The window is the
+# one hosting a client attached to the session whose pane runs the agent.
+if [[ -z $address ]] && command -v tmux >/dev/null; then
+  pids=" "
+  for pid in "$@"; do [[ $pid =~ ^[0-9]+$ ]] && pids+="$pid "; done
+  for sock in "${TMUX_TMPDIR:-/tmp}/tmux-$(id -u)"/*; do
+    [[ -S $sock ]] || continue
+    while read -r pane_pid session; do
+      [[ $pids == *" $pane_pid "* ]] || continue
+      for cpid in $(tmux -S "$sock" list-clients -t "$session" -F '#{client_pid}' 2>/dev/null); do
+        address=$(window_of "$cpid") && break
+      done
+      [[ -n $address ]] && break 2
+    done < <(tmux -S "$sock" list-panes -a -F '#{pane_pid} #{session_id}' 2>/dev/null)
+  done
+fi
+
+# Single-process terminals (one server, many windows) never match the chain.
+# Fall back to Omarchy's agent window only when it is the only one: with
+# several, any pick would be a guess at the wrong terminal.
 if [[ -z $address && $exact == 0 ]]; then
-  address=$(jq -r 'first(.[] | select(.initialClass == "org.omarchy.agent")).address // empty' <<<"$clients")
+  address=$(jq -r '[.[] | select(.initialClass == "org.omarchy.agent")] | if length == 1 then .[0].address else empty end' <<<"$clients")
 fi
 
 [[ -n $address ]] || exit 1

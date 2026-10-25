@@ -33,6 +33,17 @@ def read(path, limit=1 << 20):
         return ""
 
 
+def tail(path, limit=262144):
+    """The last `limit` bytes of a file (a log can be far larger)."""
+    try:
+        with open(path, "rb") as f:
+            f.seek(0, os.SEEK_END)
+            f.seek(max(0, f.tell() - limit))
+            return f.read(limit).decode("utf-8", "replace")
+    except OSError:
+        return ""
+
+
 def proc(pid):
     """(comm, ppid, argv, cwd, tty) of a process, or None."""
     try:
@@ -87,7 +98,7 @@ def claude(pid, cwd):
 
 def antigravity(pid, cwd):
     log = next((f for f in fds(pid) if "/log/cli-" in f and f.endswith(".log")), "")
-    ids = UUID.findall(read(log)[-262144:]) if log else []
+    ids = UUID.findall(tail(log)) if log else []
     hits = [i for i in ids if os.path.isdir(os.path.join(HOME, ".gemini", "antigravity-cli", "brain", i))]
     if not hits:
         return f"agy-{pid}", cwd, "", False

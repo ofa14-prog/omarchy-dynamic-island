@@ -38,7 +38,8 @@ Page {
     onClicked: page.agents.scan()
   }
   readonly property bool perAgent: island.barAgents.length > 1
-  readonly property var sessions: overview ? [] : agents.sessionList.filter(s => !perAgent || s.agent === agentId).slice(0, 4)
+  readonly property var allSessions: overview ? [] : agents.sessionList.filter(s => !perAgent || s.agent === agentId)
+  readonly property var sessions: allSessions.slice(0, 4)
   readonly property string product: island.profile(agentId).product
   readonly property color tint: island.profile(agentId).color
   readonly property string logo: island.logoFor(agentId)
@@ -237,7 +238,7 @@ Page {
               size: 34
               icon: "plus"
               iconSize: 16
-              accessibleName: I18n.t("Yeni ") + agentCard.prof.name + I18n.t(" oturumu")
+              accessibleName: I18n.t("Yeni %1 oturumu").arg(agentCard.prof.name)
               onClicked: { agents.newSession(agentCard.modelData); island.collapse() }
             }
           }
@@ -422,7 +423,7 @@ GlassSheen { visible: Theme.glass && agentBar.open }
           id: countLabel
           anchors.verticalCenter: parent.verticalCenter
           visible: !agentBar.open && productLabel.lead + productLabel.implicitWidth + implicitWidth + 20 <= headRow.room
-          text: page.sessions.length > 0 ? I18n.count(page.sessions.length, "session") : ""
+          text: page.allSessions.length > 0 ? I18n.count(page.allSessions.length, "session") : ""
           font.pixelSize: 13
           color: Theme.tertiary
         }
@@ -507,7 +508,7 @@ GlassSheen { strength: 0.7 }
           }
 
           Accessible.role: Accessible.ListItem
-          Accessible.name: (s.project || "oturum") + ", " + page.stateText(s)
+          Accessible.name: (s.project || I18n.t("oturum")) + ", " + page.stateText(s)
 
           Item {
             id: lead
@@ -535,7 +536,7 @@ GlassSheen { strength: 0.7 }
               width: parent.width
               spacing: 8
               Label {
-                text: row.s.project || "oturum"
+                text: row.s.project || I18n.t("oturum")
                 font.pixelSize: 14
                 strong: true
                 width: Math.min(implicitWidth, parent.width - (timeLabel.visible ? timeLabel.width + 8 : 0))
@@ -591,6 +592,15 @@ GlassSheen { strength: 0.7 }
             }
           }
         }
+      }
+
+      Label {
+        visible: page.allSessions.length > page.sessions.length
+        width: parent.width
+        horizontalAlignment: Text.AlignHCenter
+        text: I18n.t("+%1 daha").arg(page.allSessions.length - page.sessions.length)
+        font.pixelSize: 12
+        color: Theme.tertiary
       }
     }
 
@@ -817,9 +827,17 @@ GlassSheen {}
       border.color: tint
       Behavior on color { ColorAnimation { duration: Theme.ms(140) } }
 
+      Connections {
+        target: page.agents
+        function onMessageSent(sessionId, ok) {
+          if (ok && composer.s && composer.s.id === sessionId) field.text = ""
+        }
+      }
+
       function send() {
         if (!agents.sendMessage(s, field.text)) return
-        field.text = ""
+        // The field is cleared once the message is known to have gone out
+        // (Connections below); a failure leaves your text to try again.
         // Hands keyboard focus back before the text is typed into the terminal.
         island.collapse()
       }
@@ -953,7 +971,7 @@ GlassSheen {}
         icon: "plus"
         text: I18n.t("Yeni oturum")
         fontSize: 13
-        accessibleName: I18n.t("Yeni ") + page.profile.name + I18n.t(" oturumu")
+        accessibleName: I18n.t("Yeni %1 oturumu").arg(page.profile.name)
         onClicked: { agents.newSession(page.agentId); island.collapse() }
       }
       IslandButton {

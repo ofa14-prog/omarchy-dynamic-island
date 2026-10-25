@@ -16,6 +16,20 @@ Page {
 
   implicitHeight: col.implicitHeight + 14
 
+  // The whole command, not a sliver of it: long lines wrap, and what still
+  // does not fit says so and opens on click.
+  property bool expanded: false
+  property bool clipped: false
+  onReqChanged: { expanded = false; clipped = false }
+  readonly property var detailLines: req ? req.detail.split("\n") : []
+  readonly property int shownLines: expanded ? 40 : 7
+  readonly property int lineBudget: expanded ? 12 : detailLines.length <= 1 ? 6 : detailLines.length <= 3 ? 3 : 2
+  function checkClipped() {
+    var c = false
+    for (var i = 0; i < detailRepeater.count; i++) { var it = detailRepeater.itemAt(i); if (it && it.truncated) c = true }
+    clipped = c
+  }
+
   Accessible.role: Accessible.AlertMessage
   Accessible.name: req ? I18n.t("%1 izin istiyor").arg(profile.name) + ": " + req.tool + " " + req.title : ""
 
@@ -111,6 +125,7 @@ GlassSheen {}
             text: page.req ? page.req.title : ""
             font.pixelSize: 14
             strong: true
+            elide: Text.ElideMiddle   // a long path keeps its file name
           }
         }
 
@@ -124,19 +139,41 @@ GlassSheen {}
           Accessible.role: Accessible.StaticText
           Accessible.name: page.req ? page.req.detail : ""
           Repeater {
-            model: page.req ? page.req.detail.split("\n").slice(0, 7) : []
+            id: detailRepeater
+            model: page.detailLines.slice(0, page.shownLines)
             delegate: Text {
               required property string modelData
               width: parent.width
               text: modelData
               textFormat: Text.PlainText
               renderType: Text.NativeRendering
-              wrapMode: Text.NoWrap
+              wrapMode: Text.WrapAnywhere
+              maximumLineCount: page.lineBudget
               elide: Text.ElideRight
+              onTruncatedChanged: page.checkClipped()
+              Component.onCompleted: page.checkClipped()
               font.family: Theme.mono
               font.pixelSize: 12
               color: page.isDiff && modelData.indexOf("+ ") === 0 ? Theme.green
                 : page.isDiff && modelData.indexOf("- ") === 0 ? Theme.red : Theme.fg
+            }
+          }
+          // Something is cut (long lines, or more lines than fit): say so.
+          Label {
+            id: moreLabel
+            readonly property int hiddenLines: Math.max(0, page.detailLines.length - page.shownLines)
+            visible: page.hasDetail && (page.expanded || page.clipped || hiddenLines > 0)
+            width: parent.width
+            text: page.expanded ? I18n.t("Daralt")
+              : (hiddenLines > 0 ? "+" + hiddenLines + " · " : "… ") + I18n.t("Tamamını göster")
+            font.pixelSize: 11
+            color: moreMouse.containsMouse ? Theme.fg : Theme.secondary
+            MouseArea {
+              id: moreMouse
+              anchors.fill: parent
+              hoverEnabled: true
+              cursorShape: Qt.PointingHandCursor
+              onClicked: page.expanded = !page.expanded
             }
           }
         }
@@ -158,7 +195,8 @@ GlassSheen {}
         text: I18n.t("Reddet")
         icon: "x"
         accessibleName: I18n.t("Reddet")
-        hint: I18n.t("Esc veya N")
+        hint: "N"
+        enabled2: !agents.inputLocked
         KeyNavigation.right: page.req && page.req.canAlways ? alwaysButton : allowButton
         onClicked: { agents.respond(page.req.id, "deny"); island.shake() }
       }
@@ -171,6 +209,7 @@ GlassSheen {}
         icon: "check-all"
         accessibleName: I18n.t("Bu oturumda her zaman izin ver")
         hint: "A"
+        enabled2: !agents.inputLocked
         KeyNavigation.left: denyButton
         KeyNavigation.right: allowButton
         onClicked: agents.respond(page.req.id, "always")
@@ -185,6 +224,7 @@ GlassSheen {}
         tint: Theme.fg
         accessibleName: I18n.t("İzin ver")
         hint: I18n.t("Enter veya Y")
+        enabled2: !agents.inputLocked
         KeyNavigation.left: page.req && page.req.canAlways ? alwaysButton : denyButton
         onClicked: agents.respond(page.req.id, "allow")
       }
@@ -199,7 +239,7 @@ GlassSheen {}
         anchors.right: termRow.left
         anchors.rightMargin: 12
         anchors.verticalCenter: parent.verticalCenter
-        text: I18n.t("⏎ izin · esc ret") + (page.req && page.req.canAlways ? I18n.t(" · A hep") : "") + I18n.t(" · T terminal")
+        text: I18n.t("⏎ izin · N ret · esc kapat") + (page.req && page.req.canAlways ? I18n.t(" · A hep") : "") + I18n.t(" · T terminal")
         font.pixelSize: 11
         color: Theme.tertiary
       }

@@ -12,10 +12,13 @@ Every config file is backed up before it is changed, and only entries that
 point at this plugin are ever added or removed.
 """
 
+import glob
 import json
 import os
+import shlex
 import shutil
 import sys
+import tempfile
 import time
 
 HERE = os.path.dirname(os.path.realpath(__file__))
@@ -49,7 +52,8 @@ def opencode_file():
 
 
 def hook_command(agent):
-    return f"{HOOK} --agent {agent}" if agent != "claude" else HOOK
+    # Quoted: a plugin path with spaces would otherwise break every hook.
+    return f"{shlex.quote(HOOK)} --agent {agent}" if agent != "claude" else shlex.quote(HOOK)
 
 
 # event -> async?  (PermissionRequest blocks until you answer)
@@ -75,15 +79,38 @@ def load(path):
     return json.loads(text) if text else {}
 
 
+def prune_backups(path, keep=3):
+    """Keep only the newest few of this file's backups."""
+    old = sorted(glob.glob(glob.escape(path) + ".bak.dynamic-island.*"))
+    for b in old[:-keep]:
+        try:
+            os.remove(b)
+        except OSError:
+            pass
+
+
 def save(path, data):
+    # A symlinked config (dotfile managers) stays a symlink: write its target.
+    path = os.path.realpath(path)
     os.makedirs(os.path.dirname(path), exist_ok=True)
+    mode = 0o600
     if os.path.exists(path):
+        mode = os.stat(path).st_mode & 0o777
         shutil.copy2(path, f"{path}.bak.dynamic-island.{int(time.time())}")
-    tmp = path + ".tmp"
-    with open(tmp, "w") as f:
-        json.dump(data, f, indent=2, ensure_ascii=False)
-        f.write("\n")
-    os.replace(tmp, path)
+        prune_backups(path)
+    # A fresh, exclusively created temp file next to the target (never a
+    # predictable name that could be a planted symlink).
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix=".dynamic-island-")
+    try:
+        with os.fdopen(fd, "w") as f:
+            json.dump(data, f, indent=2, ensure_ascii=False)
+            f.write("\n")
+        os.chmod(tmp, mode)
+        os.replace(tmp, path)
+    except BaseException:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+        raise
 
 
 def is_ours(entry):
@@ -150,10 +177,10 @@ def install_antigravity(path):
     hooks = settings.setdefault("hooks", {})
     for event in ANTIGRAVITY_TOOL_EVENTS:
         hooks.setdefault(event, []).append({"matcher": ".*", "hooks": [
-            {"type": "command", "command": f"{HOOK} --agent antigravity {event}", "timeout": 10}]})
+            {"type": "command", "command": f"{shlex.quote(HOOK)} --agent antigravity {event}", "timeout": 10}]})
     for event in ANTIGRAVITY_EVENTS:
         hooks.setdefault(event, []).append(
-            {"type": "command", "command": f"{HOOK} --agent antigravity {event}", "timeout": 10})
+            {"type": "command", "command": f"{shlex.quote(HOOK)} --agent antigravity {event}", "timeout": 10})
     save(path, settings)
 
 
@@ -171,7 +198,11 @@ def install(agent):
         target = opencode_file()
         os.makedirs(os.path.dirname(target), exist_ok=True)
         if os.path.lexists(target):
-            os.remove(target)
+            if not os.path.islink(target):
+                # Someone's own file of that name: keep it.
+                os.replace(target, f"{target}.bak.dynamic-island.{int(time.time())}")
+            else:
+                os.remove(target)
         os.symlink(os.path.realpath(OPENCODE_PLUGIN), target)
         return target
     raise SystemExit(f"Unknown agent: {agent} (choose from {', '.join(AGENTS)})")

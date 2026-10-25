@@ -94,7 +94,9 @@ Item {
   id: bridge
 
   property string pluginDir: ""
-  readonly property string runtimeDir: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/dynamic-island"
+  // No XDG_RUNTIME_DIR: no bridge at all (a /tmp fallback is predictable, and
+  // the hooks would look under /run/user/<uid> anyway).
+  readonly property string runtimeDir: Quickshell.env("XDG_RUNTIME_DIR") ? Quickshell.env("XDG_RUNTIME_DIR") + "/dynamic-island" : ""
   readonly property string socketPath: runtimeDir + "/agents.sock"
   readonly property string home: Quickshell.env("HOME") || ""
   property string defaultAgent: ""   // Omarchy's default agent id
@@ -136,6 +138,16 @@ Item {
 
   readonly property bool listening: server.active
   readonly property var currentRequest: pending.length > 0 ? pending[0] : null
+  // A request that takes the front of the queue is locked for a moment: a
+  // double click or a held Enter answering the previous one must not approve
+  // the next, unseen.
+  readonly property string currentRequestId: currentRequest ? currentRequest.id : ""
+  property bool inputLocked: false
+  onCurrentRequestIdChanged: {
+    inputLocked = currentRequestId !== ""
+    if (inputLocked) unlockTimer.restart()
+  }
+  Timer { id: unlockTimer; interval: 600; onTriggered: bridge.inputLocked = false }
   readonly property var busySessions: sessionList.filter(s => isBusy(s))
   readonly property var attentionSessions: sessionList.filter(s => needsYou(s))
   readonly property bool busy: busySessions.length > 0 || pending.length > 0
@@ -201,8 +213,8 @@ Item {
 
   Process {
     id: prepare
-    command: ["sh", "-c", "mkdir -p \"$1\" && chmod 700 \"$1\" && rm -f \"$2\"", "sh", bridge.runtimeDir, bridge.socketPath]
-    running: true
+    command: ["sh", "-c", "mkdir -p -m 700 \"$1\" && chmod 700 \"$1\" && rm -f \"$2\"", "sh", bridge.runtimeDir, bridge.socketPath]
+    running: bridge.runtimeDir !== ""
     onExited: server.active = true
   }
 
@@ -240,6 +252,14 @@ Item {
     eventLog = eventLog.concat([entry]).slice(-80)
   }
 
+  // The path comes off the socket and is handed to stat/tail and the preview
+  // helper: only files under the agents' own folders in $HOME.
+  function validTranscript(path) {
+    var p = String(path)
+    return home !== "" && p.indexOf(home + "/") === 0 && p.indexOf("/../") === -1
+      && /\/\.(claude|codex|gemini)[^/]*\//.test(p.substring(home.length))
+  }
+
   function sessionFor(msg) {
     var id = msg.session || "unknown"
     var s = sessions[id]
@@ -247,7 +267,9 @@ Item {
       // A placeholder from the scan (no id yet) for this same process.
       for (var k in sessions) {
         var o = sessions[k]
-        if (o.agentPid === msg.agentPid && o.agent === msg.agent && /-\d+$/.test(k) && k !== id) {
+        // (or the idle row of a conversation this process has moved on from:
+        // /new, /clear, a new Codex thread; a SessionEnd can get lost)
+        if (o.agentPid === msg.agentPid && o.agent === msg.agent && k !== id && (/-\d+$/.test(k) || !isBusy(o))) {
           var next = {}
           for (var j in sessions) if (j !== k) next[j] = sessions[j]
           sessions = next
@@ -268,7 +290,7 @@ Item {
     if (msg.agentPid) s.agentPid = msg.agentPid
     if (msg.mode) s.mode = msg.mode
     if (msg.entry) s.entry = msg.entry
-    if (msg.transcript) s.transcript = msg.transcript
+    if (msg.transcript && validTranscript(msg.transcript)) s.transcript = msg.transcript
     s.updatedAt = now()
     s.lastEventAt = now()
     return s
@@ -309,11 +331,15 @@ Item {
 
   function receive(line, socket) {
     var msg
-    try { msg = JSON.parse(line) } catch (e) { return }
-    if (!msg || !msg.agent || !msg.event) return
-    // Acknowledge fire-and-forget events so the hook hangs up only after we
-    // have the line. Permission requests are answered with the verdict later.
-    if (msg.event !== "PermissionRequest") { socket.write("ok\n"); socket.flush() }
+    try { msg = JSON.parse(line) } catch (e) { msg = null }
+    // Acknowledge fire-and-forget events (and rubbish, so the hook does not
+    // wait out its timeout) so the hook hangs up only after we have the line.
+    // Permission requests are answered with the verdict later. Hanging up
+    // from here as well keeps Quickshell from logging PeerClosedError when
+    // the hook closes first.
+    var valid = msg && msg.agent && msg.event
+    if (!valid || msg.event !== "PermissionRequest") { socket.write("ok\n"); socket.flush(); socket.connected = false }
+    if (!valid) return
 
     if (String(msg.entry || "").indexOf("sdk") === 0 && msg.event !== "PermissionRequest") {
       logEvent(msg, "headless, ignored")
@@ -475,6 +501,14 @@ Item {
         mode: msg.mode || "",
         at: now()
       }
+      if (pending.some(r => r.id === request.id)) {
+        // The same request again (an agent that reports it twice): keep the
+        // first, release this one.
+        socket.write(JSON.stringify({ behavior: "pass" }) + "\n")
+        socket.flush()
+        socket.connected = false
+        return
+      }
       socket.requestId = request.id
       var socks = {}
       for (var k in sockets) socks[k] = sockets[k]
@@ -491,6 +525,7 @@ Item {
 
   // behavior: "allow" | "always" | "deny"
   function respond(requestId, behavior, message) {
+    if (inputLocked) return false
     var id = requestId || (currentRequest ? currentRequest.id : "")
     var keyReq = pending.find(r => r.id === id && r.via === "keys")
     if (keyReq) return answerWithKey(keyReq, behavior)
@@ -501,6 +536,7 @@ Item {
     socket.requestId = ""   // our own answer, not a disconnect
     socket.write(JSON.stringify(reply) + "\n")
     socket.flush()
+    socket.connected = false
     var req = null
     for (var i = 0; i < pending.length; i++) if (pending[i].id === id) req = pending[i]
     if (req) logEvent({ event: "(answered " + behavior + " on island)", session: req.session, agent: req.agent, tool: req.tool })
@@ -531,6 +567,7 @@ Item {
   // PostToolUse and no child process twice in a row (a running command is
   // always a child of agy). Answers are the prompt's own keys: 1 run,
   // 2 allow for this conversation, Esc cancel.
+  property var agyBackoff: ({})      // session id → { key, n, next }, not bound to anything
   readonly property var agyWatch: sessionList.filter(s => s.agent === "antigravity" && s.agentPid
     && ((s.agyStep && s.state === "tool") || hasPending(s.id)))
   Timer {
@@ -540,6 +577,19 @@ Item {
     onTriggered: {
       if (agyProbe.running) return
       var due = bridge.agyWatch.filter(s => bridge.hasPending(s.id) || bridge.now() - s.agyStep.at > 300)
+      // Back off while nothing happens: 400 ms for the first few looks, then
+      // up to 5 s (1 s with an island request open, to notice it was
+      // answered in the terminal).
+      var t = bridge.now()
+      due = due.filter(s => {
+        var w = bridge.agyBackoff[s.id]
+        var key = s.agyStep ? String(s.agyStep.step) : "req"
+        if (!w || w.key !== key) { w = { key: key, n: 0, next: 0 }; bridge.agyBackoff[s.id] = w }
+        if (t < w.next) return false
+        w.n += 1
+        w.next = t + Math.min(bridge.hasPending(s.id) ? 1000 : 5000, w.n <= 4 ? 0 : 400 * Math.pow(2, w.n - 4))
+        return true
+      })
       if (!due.length) return
       agyProbe.ids = due.map(s => s.id)
       // Per session: "<pid>\t<children>\t<last confirmation line>".
@@ -614,6 +664,7 @@ Item {
     if (keySender.running) return false
     var key = behavior === "allow" ? "1" : behavior === "always" ? "2" : "Escape"
     keySender.forId = req.session
+    keySender.req = req
     keySender.command = [pluginDir + "/bin/dynamic-island-send", "--key", key].concat((req.pids || []).map(String))
     keySender.running = true
     logEvent({ event: "(answered " + behavior + " on island)", session: req.session, agent: req.agent, tool: req.tool }, "key " + key)
@@ -633,7 +684,24 @@ Item {
   Process {
     id: keySender
     property string forId: ""
-    onExited: code => { if (code !== 0) bridge.keyAnswerFailed(forId) }
+    property var req: null
+    onExited: code => {
+      if (code === 0 || !req) return
+      // The key never reached agy's prompt (no window or pane found, no
+      // wtype): it is still waiting. Put the request back instead of
+      // pretending it was answered.
+      var r = req
+      req = null
+      var s = bridge.sessions[r.session]
+      if (s && !bridge.pending.some(p => p.id === r.id)) {
+        s.agyStep = { step: r.step, at: bridge.now(), quiet: 0 }
+        s.state = "tool"
+        s.updatedAt = bridge.now()
+        bridge.pending = [r].concat(bridge.pending)
+        bridge.commit(s)
+      }
+      bridge.keyAnswerFailed(forId)
+    }
   }
 
   // An open island request whose prompt was evidently answered in the
@@ -645,12 +713,6 @@ Item {
     if (settlingEvents.indexOf(msg.event) === -1) return
     var sameTool = msg.event === "PostToolUse" || msg.event === "PostToolUseFailure" || msg.event === "PermissionDenied"
     pending.filter(r => r.session === msg.session && (!sameTool || !msg.tool || r.tool === msg.tool)).forEach(r => {
-      var socket = sockets[r.id]
-      if (socket) {
-        socket.requestId = ""
-        socket.write(JSON.stringify({ behavior: "pass" }) + "\n")
-        socket.flush()
-      }
       logEvent({ event: "(request answered in terminal)", session: r.session, agent: r.agent, tool: r.tool }, "settled by " + msg.event)
       dropRequest(r.id, "elsewhere")
     })
@@ -669,6 +731,17 @@ Item {
   function dropRequest(requestId, how) {
     var next = pending.filter(r => r.id !== requestId)
     if (next.length === pending.length) return
+    if (how === "elsewhere" || how === "ended") {
+      // Whoever still waits on the socket (OpenCode's plugin) is told to
+      // stand down, and the socket is closed so it does not leak.
+      var held = sockets[requestId]
+      if (held && held.connected) {
+        held.requestId = ""
+        held.write(JSON.stringify({ behavior: "pass" }) + "\n")
+        held.flush()
+        held.connected = false
+      }
+    }
     pending = next
     var socks = {}
     for (var k in sockets) if (k !== requestId) socks[k] = sockets[k]
@@ -785,7 +858,7 @@ Item {
 
   Timer {
     id: transcriptCheck
-    interval: 1500
+    interval: 4000
     repeat: true
     running: bridge.busySessions.some(s => s.transcript)
     triggeredOnStart: true
@@ -842,7 +915,8 @@ Item {
 
   Timer {
     id: previewFeed
-    interval: 1200
+    // Quick while the session works, lazy when it sits idle.
+    interval: bridge.isBusy(bridge.sessions[bridge.previewId]) ? 1200 : 4000
     repeat: true
     triggeredOnStart: true
     running: bridge.previewId !== ""
@@ -975,6 +1049,13 @@ Item {
     onTriggered: {
       var stale = Date.now() - 6 * 3600 * 1000
       bridge.sessionList.filter(s => s.updatedAt < stale && !bridge.isBusy(s)).forEach(s => bridge.removeSession(s.id))
+      // No transcript to watch (OpenCode): a lost Stop would spin forever.
+      // Tools may run long, so they get a lot longer than thinking.
+      var t = Date.now()
+      bridge.sessionList.filter(s => !s.transcript && !bridge.hasPending(s.id) && (
+        (s.state === "thinking" && t - s.lastEventAt > bridge.quietAfterMs) ||
+        (s.state === "tool" && t - s.lastEventAt > 15 * 60000))).forEach(s =>
+        bridge.setState(s.id, "quiet", "no event for " + Math.round((t - s.lastEventAt) / 1000) + "s"))
       var withPid = bridge.sessionList.filter(s => s.agentPid > 0)
       if (withPid.length === 0 || livenessCheck.running) return
       livenessCheck.checked = withPid
@@ -1054,8 +1135,8 @@ Item {
   // limit ("Gemini Models<TAB>Five Hour Limit Remaining<TAB>97%<TAB><reset>"),
   // locally, without a model call or a new conversation. The group shown is
   // the one of the model agy is set to (its settings.json), else the first.
-  // Read while Antigravity's usage is on screen, every 5 minutes, and after
-  // each of its turns.
+  // Read while Antigravity's usage is on screen, every 30 minutes while a
+  // session exists, and after each of its turns.
   function agyUsageRefresh() { if (!agyUsageProbe.running) agyUsageProbe.running = true }
   Process {
     id: agyUsageProbe
@@ -1084,12 +1165,16 @@ Item {
     }
   }
   Timer {
-    interval: 300000
+    interval: 1800000
     repeat: true
-    running: bridge.usageFor === "antigravity" || bridge.usageAgents.indexOf("antigravity") !== -1
+    // Each run starts a full agy process (and a log file of its own): only
+    // while an Antigravity session exists. Its turns refresh it too.
+    running: bridge.sessionList.some(s => s.agent === "antigravity")
     triggeredOnStart: true
     onTriggered: bridge.agyUsageRefresh()
   }
+  // First look at Antigravity's usage when its page opens.
+  onUsageForChanged: if (usageFor === "antigravity" && !usageByAgent.antigravity) agyUsageRefresh()
   onSessionFinished: session => { if (session && session.agent === "antigravity") agyUsageRefresh() }
 
 }

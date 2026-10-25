@@ -316,4 +316,10 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    # Text from the agent can hold lone surrogates, which strict UTF-8 output
+    # refuses: write "?" for them instead of dying with nothing printed.
+    sys.stdout.reconfigure(errors="replace")
+    try:
+        main()
+    except Exception:  # noqa: BLE001 - the island reads "[]" as "nothing to show"
+        print("[]")
