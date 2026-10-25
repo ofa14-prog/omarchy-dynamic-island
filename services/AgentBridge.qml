@@ -363,6 +363,11 @@ Item {
       break
 
     case "PreToolUse":
+      // Work after the turn ended without a new prompt (background agents
+      // reporting back) is a new turn; keeping the old turnStartedAt let the
+      // transcript check re-read the previous turn's end and flash "done"
+      // again on every tool call.
+      if (["done", "interrupted", "error", "ready"].indexOf(s.state) !== -1) startTurn(s)
       s.state = "tool"
       s.tool = msg.tool || ""
       s.title = msg.title || ""
@@ -740,7 +745,9 @@ Item {
       if (!e || (e.type !== "user" && e.type !== "assistant" && e.type !== "system")) continue
       var at = Date.parse(e.timestamp || "") || 0
       if (at && at < since - 1000) break                            // previous turn
-      if (e.type === "system" && e.subtype === "turn_duration") { ended = ended || at || 1; continue }
+      // A turn's end is always written after it started; one from before
+      // (within the 1 s slack above) belongs to the previous turn.
+      if (e.type === "system" && e.subtype === "turn_duration") { if (!at || at >= since) ended = ended || at || 1; continue }
       if (e.type === "system") continue
       var content = e.message ? e.message.content : null
       if (e.type === "user" && textOf(content).indexOf("[Request interrupted by user") === 0) { interrupted = at || 1; break }
