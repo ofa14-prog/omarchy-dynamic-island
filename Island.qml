@@ -1013,10 +1013,9 @@ Item {
   Timer { id: tallHold; interval: 900 }
   Timer { id: appsTouch; interval: 700; onTriggered: appsSvc.touch() }
   readonly property int surfaceW: expandedW + 180
-  // Tall already while hovered: a click then opens the island without the
-  // surface resize (a compositor round trip) landing on the first frames of
-  // the opening spring. The input mask keeps the extra area click-through.
-  readonly property int surfaceH: expandedNow || hovered || tallHold.running || !introDone ? 720
+  // Not tall on hover: resizing the surface under the pointer made the
+  // closed island flicker and lose height under HyprGlass.
+  readonly property int surfaceH: expandedNow || tallHold.running || !introDone ? 720
     : Math.max(topY, 0) + Math.max(compactH, 64) + 72
   readonly property bool hovered: hover.hovered
   // Split in two, each half reacts on its own: no whole-island grow or lean;
