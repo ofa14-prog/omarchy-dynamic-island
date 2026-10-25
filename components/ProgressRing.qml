@@ -16,9 +16,27 @@ Item {
   Accessible.role: Accessible.ProgressBar
   Accessible.name: Math.round(progress * 100) + "%"
 
-  Behavior on progress {
-    enabled: !Theme.reduceMotion
-    NumberAnimation { duration: 400; easing.type: Easing.OutCubic }
+  // Drawn value: eases toward `progress`, but jumps (no animation) when the
+  // ring is hidden, animate is off, or the value wraps backward (a 60 s dial
+  // going 59.9 -> 0 must not unwind a full turn).
+  property bool animate: true
+  property real shown: 0
+  onProgressChanged: {
+    if (!animate || !visible || Theme.reduceMotion || progress < shown - 0.5) {
+      ease.stop()
+      shown = progress
+    } else {
+      ease.to = progress
+      ease.restart()
+    }
+  }
+  Component.onCompleted: shown = progress
+  NumberAnimation {
+    id: ease
+    target: ring
+    property: "shown"
+    duration: Theme.ms(300)
+    easing.type: Easing.OutCubic
   }
 
   Shape {
@@ -45,7 +63,7 @@ Item {
         centerX: ring.width / 2; centerY: ring.height / 2
         radiusX: (ring.width - ring.thickness) / 2; radiusY: (ring.height - ring.thickness) / 2
         startAngle: -90
-        sweepAngle: 360 * Math.max(0, Math.min(1, ring.progress))
+        sweepAngle: 360 * Math.max(0, Math.min(1, ring.shown))
       }
     }
   }

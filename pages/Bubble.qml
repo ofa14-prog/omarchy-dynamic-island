@@ -21,7 +21,9 @@ Item {
   property int side: 1
   property string activity: ""
   readonly property bool shown: activity !== "" && island.mode === "compact" && !island.fullscreenHidden && island.introDone
-  property string kind: activity !== "" ? activity : kind   // keep content while hiding
+  property string kind: ""                       // keep content while hiding
+  onActivityChanged: if (activity !== "") kind = activity
+  Component.onCompleted: if (activity !== "") kind = activity
 
   readonly property int gap: 7
   // The bubble's resting place is fixed by the *compact* island, not the
@@ -30,8 +32,8 @@ Item {
   // the island's edge, when its activity starts or ends.
   readonly property bool tucked: activity === ""
   readonly property real restX: side > 0
-    ? Math.round(parent.width / 2 + island.liveW / 2 + gap)
-    : Math.round(parent.width / 2 - island.liveW / 2 - gap - width)
+    ? Math.round(parent.width / 2 + island.liveW / 2 + island.hoverGrowW / 2 + gap)
+    : Math.round(parent.width / 2 - island.liveW / 2 - island.hoverGrowW / 2 - gap - width)
   width: island.compactH
   height: width
   y: Math.round(island.topY + (island.compactH - height) / 2)
@@ -61,7 +63,7 @@ Item {
     var i = island
     switch (kind) {
       case "music": return (i.music.title || I18n.t("Müzik")) + (i.music.artist ? " — " + i.music.artist : "")
-      case "timer": return (i.timer.mode === "stopwatch" ? I18n.t("Kronometre ") : I18n.t("Sayaç ")) + i.timer.display + (i.timer.paused ? I18n.t(" (duraklatıldı)") : "")
+      case "timer": return (i.timer.mode === "stopwatch" ? I18n.t("Kronometre ") + i.timer.display : I18n.t("Zamanlayıcı %1").arg(i.timer.display)) + (i.timer.paused ? I18n.t(" (duraklatıldı)") : "")
       case "recording": return I18n.t("Ekran kaydı ") + i.duration(i.nowMs - i.recording.startedAt) + I18n.t(" · durdurmak için tıkla")
       case "shelf": return I18n.t("Raf") + " · " + I18n.count(i.shelf.count, "item")
       case "agent": {
@@ -242,6 +244,8 @@ Item {
     onTriggered: bubble.activate()
   }
 
+  VolumeWheel { id: volumeWheel }
+
   MouseArea {
     id: mouse
     anchors.fill: parent
@@ -264,8 +268,8 @@ Item {
       island.swapToCenter(bubble.kind)
     }
     onWheel: wheel => {
-      if (bubble.kind === "music")
-        Quickshell.execDetached(["omarchy-audio-output-volume", wheel.angleDelta.y > 0 ? "+5" : "-5"])
+      if (bubble.kind === "music") volumeWheel.feed(wheel)
+      else wheel.accepted = false
     }
     Accessible.role: Accessible.Button
     Accessible.name: bubble.label()

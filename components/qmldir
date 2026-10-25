@@ -14,3 +14,4 @@ LiquidGlass 1.0 LiquidGlass.qml
 GlassSheen 1.0 GlassSheen.qml
 ShimmerText 1.0 ShimmerText.qml
 singleton I18n 1.0 I18n.qml
+VolumeWheel 1.0 VolumeWheel.qml

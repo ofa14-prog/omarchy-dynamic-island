@@ -22,7 +22,7 @@ Item {
 
   readonly property string markup: source === "" && name !== "" ? (IconData.svg[name] || "") : ""
   readonly property url url: {
-    if (source !== "") return source.indexOf("/") === 0 ? "file://" + source : source
+    if (source !== "") return source.indexOf("/") === 0 ? "file://" + source.split("%").join("%25").split("#").join("%23").split("?").join("%3F") : source
     if (markup === "") return ""
     var body = markup.split("#ffffff").join(hex(color))
     return "data:image/svg+xml;utf8," + encodeURIComponent(

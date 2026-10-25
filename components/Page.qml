@@ -59,16 +59,16 @@ Item {
   ParallelAnimation {
     id: showSlide
     SequentialAnimation {
-      PauseAnimation { duration: 40 }
-      NumberAnimation { target: page; property: "opacity"; to: 1; duration: 200; easing.type: Easing.OutCubic }
+      PauseAnimation { duration: Theme.ms(40) }
+      NumberAnimation { target: page; property: "opacity"; to: 1; duration: Theme.ms(200); easing.type: Easing.OutCubic }
     }
-    NumberAnimation { target: page; property: "shift"; to: 0; duration: 300; easing.type: Easing.OutCubic }
+    NumberAnimation { target: page; property: "shift"; to: 0; duration: Theme.ms(300); easing.type: Easing.OutCubic }
   }
 
   ParallelAnimation {
     id: hideSlide
-    NumberAnimation { target: page; property: "opacity"; to: 0; duration: 110; easing.type: Easing.OutQuad }
-    NumberAnimation { target: page; property: "shift"; to: -26 * page.slide; duration: 160; easing.type: Easing.InQuad }
+    NumberAnimation { target: page; property: "opacity"; to: 0; duration: Theme.ms(110); easing.type: Easing.OutQuad }
+    NumberAnimation { target: page; property: "shift"; to: -26 * page.slide; duration: Theme.ms(160); easing.type: Easing.InQuad }
   }
 
   Item {

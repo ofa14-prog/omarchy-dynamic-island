@@ -237,6 +237,9 @@ Item {
   property string viewAgent: ""
   onModeChanged: {
     if (mode === "compact") viewAgent = ""
+    // Default apps re-read at most once a minute, after the opening spring
+    // (a process start must not cost it a frame).
+    if (mode === "expanded") appsTouch.restart()
     glassModeMotion()
   }
   // The agents the AI page's bar offers: the running ones; with none
@@ -405,6 +408,10 @@ Item {
         island.peek("agent:" + request.agent, I18n.t("%1 izin istiyor").arg(island.profile(request.agent).name), request.project + " · " + request.tool, island.profile(request.agent).color, 3500)
       }
     }
+    onKeyAnswerFailed: sessionId => {
+      // The key never reached agy's prompt; the request is back in the queue.
+      island.peek("x", I18n.t("Yanıt iletilemedi"), I18n.t("Terminalden yanıtla"), Theme.red, 3500)
+    }
     onPermissionResolved: (requestId, how) => {
       if (pending.length > 0) return
       if (island.page === "permission") {
@@ -459,8 +466,11 @@ Item {
     }
   }
 
+  VolumeWheel { id: volumeWheel }
+
   ShelfService {
     id: shelfSvc
+    onEvicted: n => island.peek("shelf", I18n.t("Raf dolu"), I18n.t("En eski %1 öğe çıkarıldı").arg(n), Theme.orange, 2600, "shelf")
     onPasted: (added, what) => {
       if (added > 0) {
         island.bounce()
@@ -479,6 +489,9 @@ Item {
   AudioLevel {
     id: audioSvc
     active: island.ambientOn && island.cfg("ambientAudio") && !Theme.reduceMotion
+    // The glow is only drawn around the closed island and music bubbles;
+    // cava sleeps while the expanded island hides it.
+    wanted: island.mode !== "expanded" || [rightBubble, leftBubble].some(b => b.kind === "music" && b.shown)
   }
   readonly property alias audio: audioSvc
   readonly property bool ambientOn: cfg("ambient") && musicLive && !fullscreenHidden
@@ -662,7 +675,7 @@ Item {
     if (name === "claude") name = "agent"
     if (name === "permission" && agents.pending.length === 0) name = "agent"
     name = name || defaultPage()
-    if (mode === "expanded") { setPage(name); openedBy = by || openedBy; focusScope.forceActiveFocus(); return }
+    if (mode === "expanded") { collapseTimer.stop(); setPage(name); openedBy = by || openedBy; focusScope.forceActiveFocus(); return }
     pageSlide = 0
     page = name
     openedBy = by || "pointer"
@@ -812,7 +825,7 @@ Item {
   Timer {
     // Right after a shell (re)start the bar may not exist yet: look again
     // quickly until it does, then only now and then.
-    interval: island.barSettled ? 10000 : 250
+    interval: island.barSettled ? 60000 : 250
     repeat: true
     running: true
     triggeredOnStart: true
@@ -861,6 +874,8 @@ Item {
     target: Hyprland
     function onRawEvent(event) {
       if (event.name !== "configreloaded") return
+      if (!barProbe.running) barProbe.running = true
+      if (island.glassOn && !hyprGlassProbe.running) hyprGlassProbe.running = true
       if (island.glassOn) glassSetup.run()
       hyprGlassSetup.run()
     }
@@ -894,7 +909,8 @@ Item {
     command: [island.pluginDir + "/bin/dynamic-island-hyprglass", "status"]
     stdout: StdioCollector { onStreamFinished: island.hyprGlass = text.trim() === "active" }
   }
-  Timer { running: true; repeat: true; triggeredOnStart: true; interval: 15000; onTriggered: hyprGlassProbe.running = true }
+  // Only while Liquid Glass is on (HyprGlass is irrelevant otherwise); a config reload re-probes at once.
+  Timer { running: island.glassOn; repeat: true; triggeredOnStart: true; interval: 60000; onTriggered: hyprGlassProbe.running = true }
 
   property real jelly: 0
   function wobble(amount) {
@@ -942,8 +958,8 @@ Item {
   // island, so the edge highlight slides around as you move.
   property real lightX: -0.55
   property real lightY: -0.83
-  Behavior on lightX { SpringAnimation { spring: 3; damping: 0.5; epsilon: 0.002 } }
-  Behavior on lightY { SpringAnimation { spring: 3; damping: 0.5; epsilon: 0.002 } }
+  Behavior on lightX { enabled: !Theme.reduceMotion; SpringAnimation { spring: 3; damping: 0.5; epsilon: 0.002 } }
+  Behavior on lightY { enabled: !Theme.reduceMotion; SpringAnimation { spring: 3; damping: 0.5; epsilon: 0.002 } }
   readonly property point glassLight: {
     var l = Math.sqrt(lightX * lightX + lightY * lightY) || 1
     return Qt.point(lightX / l, lightY / l)
@@ -995,8 +1011,12 @@ Item {
   readonly property bool expandedNow: mode === "expanded"
   onExpandedNowChanged: if (!expandedNow) tallHold.restart()
   Timer { id: tallHold; interval: 900 }
+  Timer { id: appsTouch; interval: 700; onTriggered: appsSvc.touch() }
   readonly property int surfaceW: expandedW + 180
-  readonly property int surfaceH: expandedNow || tallHold.running || !introDone ? 720
+  // Tall already while hovered: a click then opens the island without the
+  // surface resize (a compositor round trip) landing on the first frames of
+  // the opening spring. The input mask keeps the extra area click-through.
+  readonly property int surfaceH: expandedNow || hovered || tallHold.running || !introDone ? 720
     : Math.max(topY, 0) + Math.max(compactH, 64) + 72
   readonly property bool hovered: hover.hovered
   // Split in two, each half reacts on its own: no whole-island grow or lean;
@@ -1073,7 +1093,7 @@ Item {
       if (mode === "expanded" && !locked && (openedBy === "pointer" || pointerVisited)) collapseTimer.restart()
     }
   }
-  onLockedChanged: if (!locked && mode === "expanded" && !hovered && pointerVisited) collapseTimer.restart()
+  onLockedChanged: if (!locked && mode === "expanded" && !hovered && (pointerVisited || openedBy === "pointer")) collapseTimer.restart()
 
   // ================================================================ fullscreen
 
@@ -1129,6 +1149,8 @@ Item {
   // Without HyprGlass the glow stays in the island.
   PanelWindow {
     id: glowWindow
+    // Not mapped (no second layer surface) unless the glow is in use.
+    visible: island.hyprGlassOn && (island.ambientOn || ambient.visible)
     screen: window.screen
     anchors { top: true }
     implicitWidth: window.implicitWidth
@@ -1221,7 +1243,7 @@ Item {
     // Only the island (and its bubble) take input; everything else on this
     // surface clicks straight through to the bar and windows.
     mask: Region {
-      item: island.fullscreenHidden ? null : maskItem
+      item: island.fullscreenHidden || island.intro === "hidden" ? null : maskItem
       Region { item: island.fullscreenHidden || !rightBubble.shown ? null : rightHit }
       Region { item: island.fullscreenHidden || !leftBubble.shown ? null : leftHit }
     }
@@ -1233,11 +1255,14 @@ Item {
 
       Keys.onPressed: event => {
         if (event.key === Qt.Key_Escape) {
-          if (island.page === "permission" && agents.currentRequest) agents.respond("", "deny")
-          else if (island.page === "timer" && timer.ringing) timer.dismissRing()
+          // Esc closes the island; it never answers. The request stays open
+          // (N or the Deny button refuse it) and the terminal prompt stays live.
+          if (island.page === "timer" && timer.ringing) timer.dismissRing()
           else island.collapse()
           event.accepted = true
         } else if (island.page === "permission" && agents.currentRequest) {
+          // A held key must not run through the queue answering unseen requests.
+          if (event.isAutoRepeat) { event.accepted = true; return }
           if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Y) {
             agents.respond("", "allow"); event.accepted = true
           } else if (event.key === Qt.Key_A && agents.currentRequest.canAlways) {
@@ -1267,7 +1292,7 @@ Item {
         id: stage
         width: shape.width
         height: shape.height
-        x: Math.round((parent.width - width) / 2 + island.shakeX + leanX)
+        x: (parent.width - width) / 2 + island.shakeX + leanX
         y: Math.round(island.topY + island.bounceY + island.introY)
         opacity: island.fullscreenHidden || island.intro === "hidden" ? 0 : 1
         scale: (island.fullscreenHidden ? 0.6 : 1) * pressScale
@@ -1309,13 +1334,13 @@ Item {
         Binding {
           target: island
           property: "pullX"
-          when: hover.hovered
+          when: hover.hovered && island.pullAmp > 0
           value: hover.point.position.x / Math.max(0.01, stage.scale)
         }
         Binding {
           target: island
           property: "pullY"
-          when: hover.hovered
+          when: hover.hovered && island.pullAmp > 0
           value: hover.point.position.y / Math.max(0.01, stage.scale)
         }
 
@@ -1567,12 +1592,13 @@ Item {
               id: blobs
               anchors.fill: parent
               visible: false
-              // Kept ready while the card is open, so a fade-in never starts
-              // with an unblurred frame.
-              layer.enabled: musicBackdrop.expanded
+              // Always a texture provider (the MultiEffect samples it): an
+              // invisible parent allocates nothing, so this costs nothing
+              // off the music page.
+              layer.enabled: true
               // Rendered small and scaled up: blurring a low-resolution
               // texture gives the very soft, edgeless look.
-              layer.textureSize: Qt.size(Math.max(8, Math.round(width / 8)), Math.max(8, Math.round(height / 8)))
+              layer.textureSize: Qt.size(Math.max(16, Math.ceil(width / 128) * 16), Math.max(16, Math.ceil(height / 128) * 16))
               layer.smooth: true
               readonly property real d: Math.max(width, height) * 0.95
               Rectangle {
@@ -1599,7 +1625,9 @@ Item {
               anchors.fill: parent
               radius: shape.radius
               visible: false
-              layer.enabled: musicBackdrop.expanded
+              // Must always be a texture provider: it is the MultiEffect's
+              // mask (else "Texture t7 is not assigned a valid texture provider").
+              layer.enabled: true
             }
             MultiEffect {
               anchors.fill: parent
@@ -1658,7 +1686,7 @@ Item {
             onWheel: wheel => {
               if (island.mode === "expanded") { island.wheelTabs(wheel); return }
               // Scroll on the compact island nudges the volume, as on macOS notch apps.
-              Quickshell.execDetached(["omarchy-audio-output-volume", wheel.angleDelta.y > 0 ? "+5" : "-5"])
+              volumeWheel.feed(wheel)
             }
 
             Accessible.role: Accessible.Button
@@ -1752,8 +1780,8 @@ Item {
         id: maskItem
         x: stage.x + (stage.width - width) / 2
         y: stage.y
-        width: Math.max(shape.width, island.mode === "expanded" ? island.targetW : 0)
-        height: Math.max(shape.height, island.mode === "expanded" ? island.targetH : 0)
+        width: Math.max(shape.width, island.mode === "expanded" ? island.targetW : 0) * Math.min(1, stage.scale)
+        height: Math.max(shape.height, island.mode === "expanded" ? island.targetH : 0) * Math.min(1, stage.scale)
       }
 
       // ------------------------------------------------------------ bubbles

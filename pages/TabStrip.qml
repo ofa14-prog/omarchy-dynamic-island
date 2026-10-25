@@ -16,7 +16,7 @@ Page {
     // The AI tab names the agent that is running: one → its mark and name;
     // several → only their marks (two, then "…"); none → "AI".
     agent:  { icon: "sparkles", name: island.runningAgents.length === 1 ? island.profile(island.runningAgents[0]).name : "AI" },
-    timer:  { icon: "timer",  name: I18n.t("Sayaç") },
+    timer:  { icon: "timer",  name: I18n.t("Sayaç") },   // short; the full name is in `names`
     shelf:  { icon: "shelf",  name: I18n.t("Raf") }
   })
   readonly property var names: ({ home: I18n.t("Ana sayfa"), music: I18n.t("Müzik"),
@@ -35,7 +35,7 @@ Page {
     height: parent.height
     radius: height / 2
     color: Theme.ink(Theme.light ? 0.05 : 0.06)
-GlassSheen { strength: 0.7 }
+    GlassSheen { strength: 0.7; takeFill: true; fill: Theme.ink(Theme.light ? 0.05 : 0.06) }
   }
 
   // ---- selection
@@ -74,12 +74,14 @@ GlassSheen { strength: 0.7 }
     if (Theme.reduceMotion) { leftEdge = left; rightEdge = right; velLeft = velRight = 0; return }
     physics.running = true
   }
-  Timer {
+  // Frame-locked, so the glide is as smooth as the display. It requests
+  // frames only while running, and stops at once when the strip is hidden.
+  FrameAnimation {
     id: physics
-    interval: 16
-    repeat: true
     onTriggered: {
-      var dt = 0.016, steps = 2, h = dt / steps
+      var dt = frameTime > 0 ? Math.min(frameTime, 0.033) : 0.016, steps = 2, h = dt / steps
+      // Hidden: no one sees the glide, land on the goal.
+      if (!strip.visible) { strip.leftEdge = strip.goalLeft; strip.rightEdge = strip.goalRight; strip.velLeft = strip.velRight = 0; running = false; return }
       for (var i = 0; i < steps; i++) {
         var zeta = island.glassOn ? 0.6 : 0.8
         var cl = 2 * zeta * Math.sqrt(strip.kLeft), cr = 2 * zeta * Math.sqrt(strip.kRight)
@@ -118,8 +120,13 @@ GlassSheen { strength: 0.7 }
     if (physics.running || dragging || currentIndex !== lastIndex) return
     leftEdge = goalLeft = targetLeft; rightEdge = goalRight = targetRight
   }
-  onTargetLeftChanged: settle()
-  onTargetRightChanged: settle()
+  // While the pill is mid-flight the goal follows the tabs, keeping its velocity.
+  function retarget() {
+    if (physics.running && !dragging && currentIndex === lastIndex) { goalLeft = targetLeft; goalRight = targetRight }
+    else settle()
+  }
+  onTargetLeftChanged: retarget()
+  onTargetRightChanged: retarget()
 
   // ---- grab and drag the selection
   MouseArea {
@@ -189,7 +196,7 @@ GlassSheen { strength: 0.7 }
     rectA: Qt.vector4d(strip.leftEdge, 8 + squeeze / 2, Math.max(10, strip.rightEdge - strip.leftEdge), strip.height - 4 - squeeze)
     radA: { var r = (strip.height - 4 - squeeze) / 2; return Qt.vector4d(r, r, r, r) }
     blend: 4
-    tint: Theme.light ? Qt.rgba(1, 1, 1, 0.55) : Qt.rgba(1, 1, 1, 0.13)
+    tint: Theme.lensTint
     dark: Theme.light ? 1 : 0
     light: island.glassLight
     rim: 1.25
@@ -215,9 +222,19 @@ GlassSheen { strength: 0.7 }
       Accessible.selected: current
       Accessible.onPressAction: island.setPage(key)
       Keys.onPressed: event => {
-        if (event.key === Qt.Key_Return || event.key === Qt.Key_Space) { island.setPage(key); event.accepted = true }
+        if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space) { island.setPage(key); event.accepted = true }
       }
 
+      // Hover feedback on the tabs that are not selected.
+      Rectangle {
+        anchors.fill: parent
+        anchors.margins: 1
+        radius: height / 2
+        color: Theme.hairline
+        opacity: tabMouse.containsMouse && !tab.current ? 1 : 0
+        visible: opacity > 0
+        Behavior on opacity { NumberAnimation { duration: Theme.ms(120) } }
+      }
       Rectangle {
         anchors.fill: parent
         anchors.margins: 1
@@ -230,12 +247,13 @@ GlassSheen { strength: 0.7 }
 
       // Icon + label measured as one block and centered in the segment.
       // Long labels (some languages) step down instead of spilling over:
-      // first a 12 px font, then no icon, then an ellipsis.
+      // first a 12 px font, then an ellipsis. The icon always stays: it is
+      // what tells the tabs apart at a glance.
       readonly property real room: strip.segment - 14
       TextMetrics { id: wide; font.family: Theme.font; font.pixelSize: 13; font.weight: Font.DemiBold; text: tab.info.name }
       readonly property int fontSize: 25 + wide.advanceWidth <= room ? 13 : 12
       // The AI tab always keeps the running agent's mark; its name gives way.
-      readonly property bool showIcon: key === "agent" || 25 + Math.min(wide.advanceWidth, label.implicitWidth) <= room
+      readonly property bool showIcon: key === "agent" || room >= 25 + 18
       // Several agents running: their marks side by side, no name.
       readonly property bool marksOnly: key === "agent" && island.runningAgents.length > 1
       Row {
@@ -292,17 +310,21 @@ GlassSheen { strength: 0.7 }
       // Badges: pending permissions, shelf count.
       Rectangle {
         readonly property int n: tab.key === "agent" ? island.agents.pending.length : tab.key === "shelf" ? island.shelf.count : 0
-        visible: n > 0 && !tab.current
+        opacity: n > 0 && !tab.current ? 1 : 0
+        visible: opacity > 0
+        Behavior on opacity { NumberAnimation { duration: Theme.ms(140) } }
         anchors.right: parent.right
         anchors.top: parent.top
         anchors.rightMargin: 4
         width: Math.max(16, badgeText.implicitWidth + 8); height: 16; radius: 8
         color: tab.key === "agent" ? island.agentColor : Theme.blue
-        Label { id: badgeText; anchors.centerIn: parent; text: parent.n; font.pixelSize: 10; strong: true; horizontalAlignment: Text.AlignHCenter }
+        Label { id: badgeText; anchors.centerIn: parent; text: parent.n; font.pixelSize: 10; strong: true; color: Theme.onTint; horizontalAlignment: Text.AlignHCenter }
       }
 
       MouseArea {
+        id: tabMouse
         anchors.fill: parent
+        hoverEnabled: true
         cursorShape: Qt.PointingHandCursor
         onClicked: island.setPage(tab.key)
       }

@@ -110,6 +110,7 @@ Page {
       anchors.verticalCenter: parent.verticalCenter
       layoutDirection: Qt.RightToLeft
       spacing: 6
+      move: Transition { NumberAnimation { properties: "x"; duration: Theme.ms(180); easing.type: Easing.OutCubic } }
       Rectangle {
         visible: half.waits
         width: 8; height: 8; radius: 4
@@ -201,6 +202,7 @@ Page {
       anchors.rightMargin: view.edge + 4
       anchors.verticalCenter: parent.verticalCenter
       spacing: 7
+      move: Transition { NumberAnimation { properties: "x"; duration: Theme.ms(180); easing.type: Easing.OutCubic } }
 
       // Waiting for you: a pulsing dot reads instantly in the corner of your eye.
       Rectangle {
@@ -250,7 +252,7 @@ Page {
         width: Math.round(view.lead * 0.55); height: width; radius: width / 2
         color: Theme.red
         SequentialAnimation on opacity {
-          running: view.kind === "recording" && !Theme.reduceMotion
+          running: parent.visible && view.kind === "recording" && !Theme.reduceMotion
           loops: Animation.Infinite
           NumberAnimation { to: 0.35; duration: 700; easing.type: Easing.InOutSine }
           NumberAnimation { to: 1; duration: 700; easing.type: Easing.InOutSine }
@@ -334,7 +336,7 @@ Page {
       strong: true
       tabular: true
       color: Theme.orange
-      Accessible.name: I18n.t("Kalan süre ") + text
+      Accessible.name: I18n.t("Kalan süre %1").arg(text)
     }
   }
 }

@@ -64,7 +64,10 @@ Page {
         anchors.verticalCenter: parent.verticalCenter
         spacing: 2
         Label {
-          text: island.clockText   // follows the clockFormat setting, like the island
+          // Only the time (the date is the line below); 12 or 24 hours as in
+          // the clockFormat setting, whose date part would not fit at 34 px.
+          readonly property bool twelve: /h/.test(String(island.cfg("clockFormat"))) && !/H/.test(String(island.cfg("clockFormat")))
+          text: Qt.locale(island.localeName).toString(new Date(island.nowMs), twelve ? "h:mm AP" : "HH:mm")
           font.pixelSize: 34
           font.weight: Font.Bold
           tabular: true

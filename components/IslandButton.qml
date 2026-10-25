@@ -25,8 +25,8 @@ FocusScope {
   signal rightClicked()
 
   readonly property bool hasIcon: icon !== "" || iconSource !== ""
-  readonly property bool hovered: mouse.containsMouse
-  readonly property bool down: mouse.pressed || keyDown
+  readonly property bool hovered: enabled2 && mouse.containsMouse
+  readonly property bool down: enabled2 && (mouse.pressed || keyDown)
   property bool keyDown: false
   readonly property color contentColor: prominent ? Theme.onTint : tint
 
@@ -62,7 +62,7 @@ FocusScope {
     anchors.fill: parent
     radius: height / 2
     color: button.prominent ? button.tint
-      : !button.filled ? (Theme.glass ? "transparent" : button.down ? Theme.fill : button.hovered ? Theme.hairline : "transparent")
+      : !button.filled ? (button.down ? Theme.fill : button.hovered ? Theme.hairline : "transparent")
       : button.down ? Theme.fillPressed : button.hovered ? Theme.fillHover : button.fillColor
     GlassSheen {
       visible: Theme.glass && (button.filled || button.prominent)
@@ -126,6 +126,7 @@ FocusScope {
     id: mouse
     anchors.fill: parent
     hoverEnabled: true
+    enabled: button.enabled2
     cursorShape: button.enabled2 ? Qt.PointingHandCursor : Qt.ArrowCursor
     acceptedButtons: Qt.LeftButton | Qt.RightButton
     onClicked: mouseEvent => {

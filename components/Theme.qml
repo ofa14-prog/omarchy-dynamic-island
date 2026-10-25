@@ -22,8 +22,10 @@ QtObject {
   readonly property color inkColor: light ? "#1d1d1f" : "#ffffff"
   function ink(a) { return Qt.rgba(inkColor.r, inkColor.g, inkColor.b, a) }
   readonly property color fg: inkColor
-  readonly property color secondary: ink(light ? 0.62 : 0.62)
-  readonly property color tertiary: ink(light ? 0.42 : 0.40)
+  readonly property color secondary: ink(light ? 0.68 : 0.62)
+  readonly property color tertiary: ink(light ? 0.52 : 0.40)
+  // Glass lens tint (tab selection).
+  readonly property color lensTint: light ? Qt.rgba(1, 1, 1, 0.55) : Qt.rgba(1, 1, 1, 0.13)
   readonly property color fill: ink(light ? 0.07 : 0.12)
   readonly property color fillHover: ink(light ? 0.12 : 0.20)
   readonly property color fillPressed: ink(light ? 0.18 : 0.28)

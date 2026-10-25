@@ -30,7 +30,7 @@ ClippingRectangle {
   radius: size / 2
   color: "transparent"
   border.width: 1
-  border.color: Qt.rgba(1, 1, 1, 0.3)
+  border.color: Theme.hairline
   Accessible.ignored: true
 
   Image {
