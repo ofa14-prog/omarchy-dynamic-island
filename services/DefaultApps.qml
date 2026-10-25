@@ -50,11 +50,23 @@ Item {
   readonly property string editorIcon: iconOf(editorEntry)
   readonly property string editorName: editorEntry ? editorEntry.name : (editor || "")
 
-  function refresh() { if (!probe.running) probe.running = true }
+  // Defaults change through Omarchy's menu, so the island asks when it is
+  // opened (see `touch`), not on a timer: at most once per 60 s.
+  property double lastProbe: 0
+  function touch() {
+    if (Date.now() - lastProbe < 60000) return
+    refresh()
+  }
+  function refresh() {
+    if (probe.running) return
+    lastProbe = Date.now()
+    probe.running = true
+  }
 
   Process {
     id: probe
     running: true
+    onStarted: apps.lastProbe = Date.now()
     command: ["bash", "-c",
       "echo \"browser=$(xdg-settings get default-web-browser 2>/dev/null)\";" +
       "echo \"files=$(xdg-mime query default inode/directory 2>/dev/null)\";" +
@@ -74,14 +86,6 @@ Item {
         }
       }
     }
-  }
-
-  // Defaults change through Omarchy's menu; pick that up when the island opens.
-  Timer {
-    interval: 120000
-    repeat: true
-    running: true
-    onTriggered: apps.refresh()
   }
 
   function openBrowser() { Quickshell.execDetached(["omarchy-launch-browser"]) }

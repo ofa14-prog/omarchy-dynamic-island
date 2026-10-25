@@ -21,6 +21,11 @@ Item {
   property string lastStartedKey: ""
   Instantiator {
     model: Mpris.players
+    // A pick whose player went away must not come back to life if the same
+    // D-Bus name returns later (Spotify, mpv…).
+    onObjectRemoved: (index, object) => {
+      if (object && object.target && music.keyOf(object.target) === music.preferredKey) music.preferredKey = ""
+    }
     delegate: Connections {
       required property var modelData
       target: modelData
@@ -182,15 +187,11 @@ Item {
   function seek(seconds) { if (canSeek) player.position = Math.max(0, Math.min(length, seconds)) }
   function raise() { if (player && player.canRaise) player.raise() }
 
-  FrameAnimation {
-    // Position is not pushed by MPRIS; ask for it a few times a second.
-    property real acc: 0
+  // Position is not pushed by MPRIS; ask for it a few times a second.
+  Timer {
+    interval: 250
+    repeat: true
     running: music.tracking && music.playing
-    onTriggered: {
-      acc += frameTime
-      if (acc < 0.25) return
-      acc = 0
-      if (music.player) music.player.positionChanged()
-    }
+    onTriggered: if (music.player) music.player.positionChanged()
   }
 }

@@ -14,7 +14,12 @@ set -u
 command -v hyprctl >/dev/null || exit 0
 dir="${XDG_RUNTIME_DIR:-/tmp}/dynamic-island"
 saved="$dir/blur-before"
-mkdir -p -m 700 "$dir"
+mkdir -p -m 700 "$dir" 2>/dev/null || exit 0
+# Ours and a real directory: with XDG_RUNTIME_DIR unset this is under the
+# world-writable /tmp, and what is read back below ends up in Lua.
+[[ -d $dir && ! -L $dir && -O $dir ]] || exit 0
+command -v jq >/dev/null || exit 0
+num() { [[ ${1:-} =~ ^[0-9]+([.][0-9]+)?$ ]]; }
 
 opt() {
   hyprctl getoption "decoration:blur:$1" -j 2>/dev/null |
@@ -24,9 +29,14 @@ opt() {
 case "${1:-}" in
   on)
     # Remember how blur was before the first change of this session.
-    if [[ ! -s $saved ]]; then
-      printf '%s %s %s %s %s\n' "$(opt enabled)" "$(opt size)" "$(opt passes)" "$(opt vibrancy)" "$(opt noise)" >"$saved"
+    # Only if all five could be read (Hyprland may still be starting): an
+    # empty field would shift the rest and make "off" disable the user's blur.
+    if [[ ! -s $saved && ! -L $saved ]]; then
+      v=("$(opt enabled)" "$(opt size)" "$(opt passes)" "$(opt vibrancy)" "$(opt noise)")
+      [[ -n ${v[0]} && -n ${v[1]} && -n ${v[2]} && -n ${v[3]} && -n ${v[4]} ]] || exit 1
+      printf '%s %s %s %s %s\n' "${v[@]}" >"$saved"
     fi
+    [[ ! -L $saved ]] || exit 0
     read -r was _ < "$saved"
     if [[ $was != 1 ]]; then
       hyprctl eval 'hl.window_rule({ match = { class = ".*" }, no_blur = true })' >/dev/null
@@ -35,8 +45,13 @@ case "${1:-}" in
     hyprctl eval 'hl.layer_rule({ match = { namespace = "^dynamic-island$" }, blur = true, ignore_alpha = 0.32 })' >/dev/null
     ;;
   off)
-    [[ -s $saved ]] || exit 0
+    [[ -s $saved && ! -L $saved ]] || exit 0
     read -r was size passes vibrancy noise < "$saved"
+    # Interpolated into Lua below: numbers only, or Hyprland's own defaults.
+    num "$size" || size=8
+    num "$passes" || passes=1
+    num "$vibrancy" || vibrancy=0.1696
+    num "$noise" || noise=0.0117
     if [[ $was != 1 ]]; then
       hyprctl eval "hl.config({ decoration = { blur = { enabled = false, size = ${size:-8}, passes = ${passes:-1}, vibrancy = ${vibrancy:-0.1696}, noise = ${noise:-0.0117} } } })" >/dev/null
     fi

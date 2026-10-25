@@ -35,10 +35,27 @@ mkdir -p -m 700 "$dir" "$art" 2>/dev/null || exit 0
 [[ -d $art && ! -L $art && -O $art && ! -L $dir && -O $dir ]] || exit 0
 chmod 700 "$art"
 
+# Percent-decoding without a python3 start (about 20 ms): backslashes are
+# doubled first so printf %b only sees the \xHH it is meant to.
+unpct() {
+  local v=${1//\\/\\\\}
+  printf '%b' "${v//%/\\x}"
+}
+
 url=$(head -c "$MAX_URL" | head -n 1 | tr -d '\r')
 [[ -n $url ]] || exit 0
 
-key=$(printf '%s' "$url" | sha256sum | cut -c1-32)
+# A local file rewritten in place (a player's /tmp/cover.jpg per track) must not
+# keep its first thumbnail: its mtime and size are part of the key.
+keysrc=$url
+case "$url" in
+  file://*)
+    fp=${url#file://}; fp=${fp#localhost}
+    fp=$(unpct "$fp") || fp=
+    [[ $fp == /* ]] && keysrc="$url $(stat -c '%Y:%s' -- "$fp" 2>/dev/null)"
+    ;;
+esac
+key=$(printf '%s' "$keysrc" | sha256sum | cut -c1-32)
 out="$art/$key.png"
 if [[ -f $out && ! -L $out ]]; then
   touch "$out"
@@ -55,12 +72,21 @@ case "$url" in
     path=${url#file://}
     path=${path#localhost}
     # Percent-decoding, as file URLs from players and the shelf use it.
-    path=$(printf '%s' "$path" | python3 -c 'import sys, urllib.parse; sys.stdout.write(urllib.parse.unquote(sys.stdin.read()))') || exit 0
+    path=$(unpct "$path") || exit 0
     [[ $path == /* && -f $path && -r $path ]] || exit 0
     head -c $((MAX_BYTES + 1)) -- "$path" >"$src" 2>/dev/null || exit 0
     ;;
   https://* | http://*)
     command -v curl >/dev/null || exit 0
+    # Art URLs come from a player or a web page: no blind requests to this
+    # machine or the local network (loopback, private, link-local, .local).
+    hostpart=${url#*://}; hostpart=${hostpart%%[/?#]*}; hostpart=${hostpart##*@}
+    if [[ $hostpart == \[* ]]; then host=${hostpart%%]*}; host=${host#[}; else host=${hostpart%%:*}; fi
+    host=${host,,}
+    case "$host" in
+      "" | localhost | *.localhost | *.local | *.internal | *.lan | *:* | 0.* | 10.* | 127.* | 169.254.* | 192.168.* | 172.1[6-9].* | 172.2[0-9].* | 172.3[01].* | 100.6[4-9].* | 100.[7-9][0-9].* | 100.1[01][0-9].* | 100.12[0-7].*) exit 0 ;;
+    esac
+    [[ $host =~ ^[0-9]+$ || $host =~ ^0x ]] && exit 0
     # The URL goes in on stdin as curl config, not as an argument (arguments
     # are visible to other users, and say what is playing).
     quoted=${url//\\/\\\\}

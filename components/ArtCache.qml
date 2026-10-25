@@ -38,9 +38,9 @@ Singleton {
   property int queueBytes: 0
   readonly property int maxQueue: 8
   readonly property int maxQueueBytes: 32 * 1024 * 1024
-  // bin/dynamic-island-art reads at most 16 MiB of source; as base64 in a
-  // data: URL that is under 22 Mi characters.
-  readonly property int maxUrl: 22 * 1024 * 1024
+  // bin/dynamic-island-art reads at most 4 MiB of URL (MAX_URL there); a
+  // 256px thumbnail never needs more, so longer ones are refused up front.
+  readonly property int maxUrl: 4 * 1024 * 1024
   property string current: ""   // the URL the helper is working on
   property bool busy: false
 
@@ -52,8 +52,17 @@ Singleton {
     return results.hasOwnProperty(k) ? results[k] : ""
   }
 
+  // A miss (network down, art file not written yet) is remembered for retryAfter
+  // ms only, then asked again; successes stay until they fall out of the map.
+  readonly property int retryAfter: 30000
+  property var failedAt: ({})  // key -> ms of the last miss
+
   function request(url) {
-    if (!url || results.hasOwnProperty(key(url)) || (busy && url === current) || queue.indexOf(url) !== -1) return
+    if (!url || (busy && url === current) || queue.indexOf(url) !== -1) return
+    var k = key(url)
+    if (results.hasOwnProperty(k)) {
+      if (results[k] !== "" || url.length > maxUrl || Date.now() - (failedAt[k] || 0) < retryAfter) return
+    }
     if (url.length > maxUrl) { store(url, ""); return }
     queue.push(url)
     queueBytes += url.length
@@ -74,7 +83,8 @@ Singleton {
     var k = key(url)
     if (!results.hasOwnProperty(k)) order.push(k)
     results[k] = safe
-    while (order.length > keep) delete results[order.shift()]
+    if (safe === "") failedAt[k] = Date.now(); else delete failedAt[k]
+    while (order.length > keep) { var old = order.shift(); delete results[old]; delete failedAt[old] }
     revision++
   }
 
@@ -93,6 +103,26 @@ Singleton {
         Qt.callLater(cache.next)
       }
     }
-    onExited: Qt.callLater(cache.next)
+    // If the helper died or never started, the stream may not finish: after a
+    // short grace (the stream normally ends first) free the queue instead of
+    // leaving it busy for the rest of the session.
+    onExited: {
+      guard.stuck = cache.current
+      if (guard.stuck !== "") guard.restart()
+      Qt.callLater(cache.next)
+    }
+  }
+  Timer {
+    id: guard
+    property string stuck: ""
+    interval: 500
+    onTriggered: {
+      if (cache.busy && cache.current === stuck && stuck !== "") {
+        cache.store(stuck, "")
+        cache.current = ""
+        cache.busy = false
+        cache.next()
+      }
+    }
   }
 }

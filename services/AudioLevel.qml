@@ -11,6 +11,10 @@ Item {
   id: audio
 
   property bool active: false
+  // Whether anything on screen shows the level right now. cava (about 2 % of
+  // a core plus 20 JS calls/s) is stopped while nothing would draw it.
+  // Defaults to true, so a caller that does not bind it behaves as before.
+  property bool wanted: true
   property bool available: false
   property real level: 0          // smoothed loudness, bass-weighted
   property real beat: 0           // short kick on sudden rises, decays fast
@@ -27,13 +31,13 @@ Item {
   // 12 bars, 0..100 each, one ASCII line per frame: "12;40;…;3;"
   Process {
     id: cava
-    running: audio.active && audio.available
+    running: audio.active && audio.wanted && audio.available
     command: ["sh", "-c", `
       mkdir -p "$(dirname "$1")"
       cat > "$1" <<'CONF'
 [general]
 bars = 12
-framerate = 30
+framerate = 20
 autosens = 1
 lower_cutoff_freq = 40
 higher_cutoff_freq = 10000
@@ -52,7 +56,7 @@ frame_delimiter = 10
 [smoothing]
 noise_reduction = 55
 CONF
-      exec cava -p "$1"`, "sh", audio.configPath]
+      exec cava -p "$1" 2>/dev/null`, "sh", audio.configPath]
     stdout: SplitParser {
       onRead: line => audio.frame(line)
     }
@@ -71,14 +75,14 @@ CONF
     }
     if (!n) return
     var raw = (bass / 4) * 0.65 + (all / n) * 0.35
-    // Relative to the recent peak (falls back over ~10 s), so quiet and
+    // Relative to the recent peak (falls back over ~10 s at 20 fps), so quiet and
     // loud songs both move through the whole range.
-    peak = Math.max(raw, peak * 0.997, 0.08)
+    peak = Math.max(raw, peak * 0.9955, 0.08)
     var target = Math.min(1, raw / peak)
     // Quick to rise, slow to fall, like a VU meter.
     // Eased both ways so the light swells and settles, never flashes.
-    var next = target > level ? level + (target - level) * 0.16 : level + (target - level) * 0.05
-    beat = Math.max(beat * 0.82, Math.max(0, target - level) * 2.2)
+    var next = target > level ? level + (target - level) * 0.22 : level + (target - level) * 0.07
+    beat = Math.max(beat * 0.74, Math.max(0, target - level) * 2.2)
     level = next
   }
 }
