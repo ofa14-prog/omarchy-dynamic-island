@@ -112,6 +112,8 @@ Liquid Glass shots are taken with the optional [HyprGlass](#real-liquid-glass-wi
   own app icons).
 - **Music**: any MPRIS player; artwork, a draggable scrubber, transport. The waveform takes the artwork's color.
   The music activity shows only while something plays and leaves the moment it is paused or closed.
+- **Month**: a calendar of the current month in the island's language (week start, day and month
+  names), today marked. The arrows change month; a click on the title goes back to today. The island already shows the date, so no separate calendar widget is needed.
 - **Refresh**: the round arrow on Home restarts the whole Omarchy shell (bar and island reload);
   right-click it to only clear a stuck island (sessions, requests, alerts).
 - **Agent**: follows Omarchy's default agent (`omarchy default agent …`): its name, mark, colors and

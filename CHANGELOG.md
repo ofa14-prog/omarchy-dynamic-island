@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- New **Month** tab: a calendar of the current month (locale week start and names, today
+  marked; arrows change month, a click on the title returns to today).
+  Reicon `calendar` icons added to `tools/build-icons.py`.
+
 ## 1.20.6
 
 - Artwork cache bounded against a media player that sends many large artwork URLs: at most 8

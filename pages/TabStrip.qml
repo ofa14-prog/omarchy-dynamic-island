@@ -16,12 +16,13 @@ Page {
     // The AI tab names the agent that is running: one → its mark and name;
     // several → only their marks (two, then "…"); none → "AI".
     agent:  { icon: "sparkles", name: island.runningAgents.length === 1 ? island.profile(island.runningAgents[0]).name : "AI" },
+    calendar: { icon: "calendar", name: I18n.t("Ay") },
     timer:  { icon: "timer",  name: I18n.t("Sayaç") },
     shelf:  { icon: "shelf",  name: I18n.t("Raf") }
   })
   readonly property var names: ({ home: I18n.t("Ana sayfa"), music: I18n.t("Müzik"),
     agent: "AI" + (island.runningAgents.length ? ": " + island.runningAgents.map(id => island.profile(id).product).join(", ") : ""),
-    timer: I18n.t("Zamanlayıcı"), shelf: I18n.t("Raf") })
+    calendar: I18n.t("Takvim"), timer: I18n.t("Zamanlayıcı"), shelf: I18n.t("Raf") })
 
   readonly property int closeSize: 36
   readonly property real segment: (width - closeSize - 8) / Math.max(1, island.pages.length)

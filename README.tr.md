@@ -109,6 +109,9 @@ Liquid Glass görüntüleri isteğe bağlı [HyprGlass](README.md#real-liquid-gl
   uygulama ikonlarıyla ızgara şeklinde kısayollar.
 - **Müzik**: tüm MPRIS oynatıcılar; kapak, sürüklenebilir ilerleme çubuğu, kontroller. Dalga formu kapak renginde.
   Müzik etkinliği yalnızca çalarken görünür; duraklatılınca ya da kapatılınca hemen kaybolur.
+- **Ay**: adanın diline göre bu ayın takvimi (haftanın ilk günü, gün ve ay adları), bugün
+  işaretli. Oklar ayı değiştirir; başlığa tıklamak bugüne döner. Ada tarihi
+  zaten gösterdiği için ayrı bir takvim aracına gerek kalmaz.
 - **Yenile**: Ana sayfadaki yuvarlak ok tüm Omarchy kabuğunu yeniden başlatır (bar ve ada yeniden
   yüklenir); sağ tık yalnızca takılan adayı düzeltir (oturumlar, istekler, uyarılar).
 - **Ajan**: Omarchy'nin varsayılan ajanını izler (`omarchy default agent …`): adı, logosu, renkleri ve

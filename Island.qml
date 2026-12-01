@@ -609,7 +609,7 @@ Item {
   readonly property var pages: {
     var list = ["home"]
     if (music.available) list.push("music")
-    list.push("agent", "timer", "shelf")
+    list.push("calendar", "agent", "timer", "shelf")
     return list
   }
 
@@ -1727,6 +1727,7 @@ Item {
                 case "permission": return permissionPage.implicitHeight
                 case "timer": return timerPage.implicitHeight
                 case "shelf": return shelfPage.implicitHeight
+                case "calendar": return calendarPage.implicitHeight
                 default: return homePage.implicitHeight
               }
             }
@@ -1736,6 +1737,7 @@ Item {
             AgentPage { slide: island.pageSlide; id: agentPage; island: island; width: parent.width; shown: pageStack.open && island.page === "agent" }
             PermissionPage { slide: island.pageSlide; id: permissionPage; island: island; width: parent.width; shown: pageStack.open && island.page === "permission" }
             TimerPage { slide: island.pageSlide; id: timerPage; island: island; width: parent.width; shown: pageStack.open && island.page === "timer" }
+            CalendarPage { slide: island.pageSlide; id: calendarPage; island: island; width: parent.width; shown: pageStack.open && island.page === "calendar" }
             ShelfPage { slide: island.pageSlide; id: shelfPage; island: island; width: parent.width; shown: pageStack.open && island.page === "shelf" }
           }
         }
