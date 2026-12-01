@@ -35,6 +35,7 @@ ICONS = {
     "arrow-up": ("arrow-up", "Outline"), "send": ("send", "Filled"),
     "moon": ("moon", "Outline"), "sun": ("sun", "Outline"),
     "palette": ("palette", "Outline"), "droplet": ("droplet", "Outline"), "square-solid": ("colors-square", "Outline"),
+    "calendar": ("calendar", "Outline"), "calendar-fill": ("calendar", "Filled"),
     "bell": ("bell", "Outline"), "globe": ("globe", "Outline"), "sparkles": ("sparkles", "Outline"), "record": ("record-circle", "Filled"),
 }
 
