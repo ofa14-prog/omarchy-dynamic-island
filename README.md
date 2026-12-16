@@ -246,6 +246,21 @@ it, then moves the center widgets to the start of the right section with `omarch
 Your previous `~/.config/omarchy/shell.json` is backed up first. The island also works on
 Omarchy's stock bar.
 
+#### Keep your bar's widgets beside the island
+
+On Omarchy's stock bar the island can also share the middle instead of covering it: put its bar
+widget, an empty space that is always as wide as the island, in the center, and the widgets in the
+bar's `centerBegin` and `centerEnd` sections slide aside as the island grows and back as it shrinks.
+
+```sh
+omarchy bar put io.github.ofa14-prog.dynamic-island --section center
+omarchy bar move io.github.ofa14-prog.dynamic-island --section center
+omarchy bar move omarchy.clock --section centerEnd   # or any other widget still in the center
+```
+
+The space should be alone in `center`. It takes no room in any other section, on a vertical or
+bottom bar, or on a monitor the island is not on.
+
 Connect your agents, either with the **Connect** button on the island's agent page (for the
 default agent) or:
 

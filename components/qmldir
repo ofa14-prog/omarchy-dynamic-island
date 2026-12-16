@@ -1,5 +1,6 @@
 module components
 singleton Theme 1.0 Theme.qml
+singleton BarRoom 1.0 BarRoom.qml
 IslandButton 1.0 IslandButton.qml
 AgentSpinner 1.0 AgentSpinner.qml
 Equalizer 1.0 Equalizer.qml

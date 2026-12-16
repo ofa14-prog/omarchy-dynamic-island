@@ -304,23 +304,27 @@ Item {
   // backed up, `--undo` restores). Nothing moves until that button is pressed.
   // It is designed with the Islands bar (lobo.islands); on another bar the
   // same card offers that setup ("--recommended"), which the user can undo.
+  // The island's own bar widget (BarGap.qml) is not in the way: it is what
+  // makes room, so it does not count, and the card stays away while it is there.
   property int barCenterCount: 0
+  property bool barGap: false
   property string activeBar: ""
   readonly property bool onIslandsBar: activeBar === "lobo.islands"
-  readonly property bool barHint: activeBar !== "" && (!onIslandsBar || barCenterCount > 0)
+  readonly property bool barHint: activeBar !== "" && (!onIslandsBar || barCenterCount > 0) && !(barGap && barCenterCount === 0)
     && cfg("barHintDismissed") !== true
   Process {
     id: barCenterProbe
     running: true
     command: ["sh", "-c",
       "f=\"$HOME/.config/omarchy/shell.json\"; [ -f \"$f\" ] || f=\"${OMARCHY_PATH:-/usr/share/omarchy}/config/omarchy/shell.json\"; " +
-      "printf '%s\\n' \"$(jq -r '.bar.layout.center | length' \"$f\" 2>/dev/null)\"; " +
+      "jq -r '[.bar.layout.center[]? | .id? // .] | (map(select(. != \"io.github.ofa14-prog.dynamic-island\")) | length), any(. == \"io.github.ofa14-prog.dynamic-island\")' \"$f\" 2>/dev/null || printf '0\\nfalse\\n'; " +
       "omarchy plugin list --json 2>/dev/null | jq -r '[.[] | select(.enabled and ((.kinds // []) | index(\"bar\")))][0].id // \"\"' | head -c 256"]
     stdout: StdioCollector {
       onStreamFinished: {
         var lines = text.split("\n")
         island.barCenterCount = parseInt(lines[0]) || 0
-        island.activeBar = (lines[1] || "").trim()
+        island.barGap = (lines[1] || "").trim() === "true"
+        island.activeBar = (lines[2] || "").trim()
       }
     }
   }
@@ -1080,6 +1084,15 @@ Item {
   readonly property var focusedMonitor: Hyprland.focusedMonitor
   readonly property bool fullscreenHidden: cfg("hideOnFullscreen") && !alertActive && mode === "compact"
     && focusedMonitor && focusedMonitor.activeWorkspace && focusedMonitor.activeWorkspace.hasFullscreen === true
+
+  // ================================================================ bar room
+
+  // What BarGap.qml keeps free. The bar centres it, so a bubble on one side
+  // counts on both. The shape brings its own spring; a bubble just eases in.
+  property real bubbleRoom: rightBubble.shown || leftBubble.shown ? compactH + rightBubble.gap : 0
+  Behavior on bubbleRoom { NumberAnimation { duration: Theme.ms(220); easing.type: Easing.OutCubic } }
+  Binding { target: BarRoom; property: "extent"; value: shape.width + island.bubbleRoom * 2 }
+  Binding { target: BarRoom; property: "screen"; value: window.screen ? window.screen.name : "" }
 
   // ================================================================ IPC
 

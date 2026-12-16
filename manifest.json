@@ -7,10 +7,19 @@
   "license": "MIT",
   "description": "An Apple-style Dynamic Island in the middle of the Omarchy bar: spring animations, now playing, timers, screen recording, a file shelf, launch shortcuts, and live coding-agent sessions (Claude Code, Codex, Antigravity CLI, OpenCode) with permission approve/deny right from the island.",
   "kinds": [
-    "service"
+    "service",
+    "bar-widget"
   ],
   "entryPoints": {
-    "service": "Island.qml"
+    "service": "Island.qml",
+    "barWidget": "BarGap.qml"
+  },
+  "barWidget": {
+    "displayName": "Dynamic Island space",
+    "description": "Keeps the middle of the bar free for the island; the widgets beside it slide as it grows.",
+    "category": "Media",
+    "allowMultiple": false,
+    "defaultSection": "center"
   },
   "icon": "assets/icon.svg",
   "preview": "preview.png",

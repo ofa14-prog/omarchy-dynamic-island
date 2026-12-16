@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- New bar widget that keeps the island's place: in the bar's `center` section it is always as wide
+  as the island (side bubbles included), so the widgets beside it slide out with the island's
+  spring instead of being covered, and back when it shrinks. Optional; see the README.
+  `dynamic-island-bar-setup` and the Home page's setup card leave it where it is.
+
 ## 1.20.6
 
 - Artwork cache bounded against a media player that sends many large artwork URLs: at most 8

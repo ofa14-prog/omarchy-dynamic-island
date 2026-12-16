@@ -231,6 +231,16 @@ Bar'ın ortasında yer açın (ortadaki widget'ları sağa taşır, geri alınab
 # geri al: …/bin/dynamic-island-bar-setup --undo
 ```
 
+Ya da ortadaki öğeler adanın yanında kalsın: adanın bar widget'ı, ada kadar geniş bir boşluktur.
+`center` bölümünde tek başına durduğunda `centerBegin` ve `centerEnd` bölümlerindeki widget'lar ada
+büyüdükçe yana kayar, küçülünce geri gelir (Omarchy'nin kendi bar'ında):
+
+```sh
+omarchy bar put io.github.ofa14-prog.dynamic-island --section center
+omarchy bar move io.github.ofa14-prog.dynamic-island --section center
+omarchy bar move omarchy.clock --section centerEnd   # ya da ortada kalan başka bir widget
+```
+
 Ajanlarınızı bağlayın: adanın ajan sayfasındaki **Bağla** düğmesiyle (varsayılan ajan için) ya da:
 
 ```sh

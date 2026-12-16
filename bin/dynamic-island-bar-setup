@@ -63,7 +63,8 @@ if [[ ${1:-} == "--recommended" ]]; then
   [[ -f $config ]] && layout=$config
 fi
 
-mapfile -t center < <(jq -r '.bar.layout.center[]?.id // empty' "$layout")
+# The island's own bar widget belongs in the center: it stays.
+mapfile -t center < <(jq -r '.bar.layout.center[]?.id // empty | select(. != "io.github.ofa14-prog.dynamic-island")' "$layout")
 if ((${#center[@]} == 0)); then
   echo "The bar center is already empty."
   exit 0
