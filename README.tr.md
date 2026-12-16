@@ -85,7 +85,7 @@ Liquid Glass görüntüleri isteğe bağlı [HyprGlass](README.md#real-liquid-gl
 |---|---|
 | **Kompakt** | Boştayken saat; canlı etkinlik varsa solda ve sağda bilgi, ortası temiz |
 | **Baloncuklar** | İkinci canlı etkinlik sağa, üçüncüsü sola ayrılır; her biri kendi başına çalışır. Çift tıklanan baloncuk ortayla yer değiştirir |
-| **Peek** | Şarkı değişti, Claude bitirdi, şarj başladı… için kısa bant |
+| **Peek** | Şarkı değişti, Claude bitirdi, şarj başladı, Bluetooth ya da ağ bağlandı… için kısa bant (`"peekOnConnection": false` bağlantı bantlarını kapatır) |
 | **Genişletilmiş** | Ana · Müzik · Claude · Sayaç · Raf sekmeleri; ada açıkken üzerinde tekerlek ile sekmeler arasında geçilir (aşağı: sonraki, yukarı: önceki; her çentik bir sekme, hızlı kaydırınca birkaç sekme atlar) |
 | **Uyarılar** | Claude izin isterse ya da süre dolarsa ada kendiliğinden açılır, cevaplanana kadar açık kalır |
 

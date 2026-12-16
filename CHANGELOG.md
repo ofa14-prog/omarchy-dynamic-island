@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Connection banners: a Bluetooth device (with its battery), Wi-Fi, Ethernet or a VPN connecting
+  or disconnecting peeks for a moment. Event-driven (Quickshell's Bluetooth service and
+  `nmcli monitor`); `peekOnConnection` (default `true`) turns it off.
+  Reicon icons for them added to `tools/build-icons.py`.
+
 ## 1.20.6
 
 - Artwork cache bounded against a media player that sends many large artwork URLs: at most 8

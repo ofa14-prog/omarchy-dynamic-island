@@ -110,6 +110,9 @@ Liquid Glass shots are taken with the optional [HyprGlass](#real-liquid-glass-wi
   5-hour and weekly, like Claude Code's; running agents first; click one to open it); and a
   grid of shortcuts to your *default* agent, editor, browser, file manager and terminal (with their
   own app icons).
+- **Connections**: a Bluetooth device (with its battery, when it reports one), Wi-Fi, Ethernet or a
+  VPN connecting or disconnecting shows a short banner. Networks come from NetworkManager's event
+  stream (`nmcli monitor`, no polling); `"peekOnConnection": false` turns it all off.
 - **Music**: any MPRIS player; artwork, a draggable scrubber, transport. The waveform takes the artwork's color.
   The music activity shows only while something plays and leaves the moment it is paused or closed.
 - **Refresh**: the round arrow on Home restarts the whole Omarchy shell (bar and island reload);
@@ -294,6 +297,7 @@ Optional `~/.config/omarchy/dynamic-island.json`; changes apply live.
 | `autoExpandPermission` | `true` | Open on Claude permission requests |
 | `hideOnFullscreen` | `true` | Hide over fullscreen windows (alerts still show) |
 | `peekOnTrackChange` / `peekOnAgentDone` | `true` | |
+| `peekOnConnection` | `true` | Banner when a Bluetooth device, Wi-Fi, Ethernet or VPN connects or disconnects |
 | `agentQuietSeconds` | `180` | A busy turn with no sign of life for this long shows as "quiet" |
 | `shortcuts` | `[]` | Empty uses your defaults. Example: `[{"icon":"globe","label":"Web","command":["omarchy-launch-browser"]}]`. Actions: `agent`, `editor`, `browser`, `files`, `terminal`, `screenshot`, `stopwatch`, `{"action":"timer","seconds":600}`, `page:<name>` |
 

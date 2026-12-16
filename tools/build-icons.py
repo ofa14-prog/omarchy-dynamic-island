@@ -36,6 +36,9 @@ ICONS = {
     "moon": ("moon", "Outline"), "sun": ("sun", "Outline"),
     "palette": ("palette", "Outline"), "droplet": ("droplet", "Outline"), "square-solid": ("colors-square", "Outline"),
     "bell": ("bell", "Outline"), "globe": ("globe", "Outline"), "sparkles": ("sparkles", "Outline"), "record": ("record-circle", "Filled"),
+    "headphones": ("headphones", "Outline"), "keyboard": ("keyboard", "Outline"), "mouse": ("mouse", "Outline"),
+    "phone": ("mobile", "Outline"), "bluetooth": ("bluetooth", "Outline"),
+    "wifi": ("wifi", "Outline"), "wifi-off": ("wifi-off", "Outline"), "shield": ("shield-check", "Outline"),
 }
 
 

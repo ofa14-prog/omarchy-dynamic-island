@@ -98,6 +98,7 @@ Item {
     screen: "",
     peekOnTrackChange: true,
     peekOnAgentDone: true,
+    peekOnConnection: true, // Bluetooth devices, Wi-Fi, Ethernet and VPN coming and going
     autoExpandPermission: true,
     hideOnFullscreen: true,
     glass: true,            // Liquid Glass: translucent, blurred, light on the edges, liquid merges
@@ -511,6 +512,20 @@ Item {
     }
   }
   Component.onCompleted: lastOnBattery = UPower.onBattery
+
+  // Bluetooth devices and networks coming and going.
+  ConnectionService {
+    enabled: island.cfg("peekOnConnection") !== false
+    onChanged: (kind, name, connected, battery) => {
+      var status = connected ? I18n.t("Bağlandı") : I18n.t("Bağlantı kesildi")
+      var tint = !connected ? Theme.secondary : kind === "ethernet" || kind === "vpn" ? Theme.green : Theme.blue
+      var icon = kind === "wifi" && !connected ? "wifi-off" : kind === "ethernet" ? "globe" : kind === "vpn" ? "shield" : kind
+      // A wired profile's name ("Wired connection 1") says nothing.
+      var title = kind === "ethernet" ? "Ethernet" : kind === "vpn" ? "VPN" : name || (kind === "wifi" ? "Wi-Fi" : "Bluetooth")
+      if (kind === "vpn") status = name + " · " + status
+      island.peek(icon, title, status + (battery >= 0 ? " · " + battery + "%" : ""), tint, 2600)
+    }
+  }
 
   // ================================================================ clock
 

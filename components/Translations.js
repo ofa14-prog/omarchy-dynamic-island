@@ -4,6 +4,8 @@
 .pragma library
 
 var en = {
+  "Bağlandı": "Connected",
+  "Bağlantı kesildi": "Disconnected",
   "Taranıyor…": "Looking…",
   "%1 yeni oturum bulundu": "Found %1 new",
   "Yeni oturum yok": "Nothing new",
@@ -190,6 +192,8 @@ var en = {
 }
 
 var es = {
+  "Bağlandı": "Conectado",
+  "Bağlantı kesildi": "Desconectado",
   "Taranıyor…": "Buscando…",
   "%1 yeni oturum bulundu": "%1 nuevas",
   "Yeni oturum yok": "Nada nuevo",
@@ -376,6 +380,8 @@ var es = {
 }
 
 var ru = {
+  "Bağlandı": "Подключено",
+  "Bağlantı kesildi": "Отключено",
   "Taranıyor…": "Поиск…",
   "%1 yeni oturum bulundu": "Найдено: %1",
   "Yeni oturum yok": "Нового нет",
