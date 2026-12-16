@@ -11,6 +11,9 @@ Page {
   readonly property bool isApp: info.icon.indexOf("app:") === 0
   readonly property string agentLogo: isAgent ? island.logoFor(info.icon.split(":")[1] || island.agentId) : ""
 
+  // "agent:claude:done" and "agent:claude:flag": the mascot acts it out.
+  readonly property string mood: Theme.mascot && info.icon.indexOf("agent:claude:") === 0 ? info.icon.split(":")[2] : ""
+
   Accessible.role: Accessible.AlertMessage
   Accessible.name: info.title + (info.subtitle ? ", " + info.subtitle : "")
 
@@ -28,7 +31,7 @@ Page {
     }
     Rectangle {
       anchors.fill: parent
-      visible: view.info.icon !== "music"
+      visible: view.info.icon !== "music" && view.mood === ""
       radius: width / 2
       color: Qt.rgba(view.info.tint.r, view.info.tint.g, view.info.tint.b, 0.18)
       Icon {
@@ -38,6 +41,14 @@ Page {
         source: view.isApp ? view.info.icon.substring(4) : view.agentLogo
         color: view.info.tint
       }
+    }
+    Mascot {
+      visible: view.mood !== ""
+      unit: 0.3
+      mood: view.shown && view.mood !== "" ? view.mood : "rest"
+      headroom: Math.max(8, (view.height + parent.height) / 2 - 86 * unit - 4)
+      x: (parent.width - 107 * unit) / 2 - padLeft
+      y: parent.height - height
     }
   }
 

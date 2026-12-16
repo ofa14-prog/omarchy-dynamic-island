@@ -12,6 +12,12 @@ Page {
   readonly property string kind: island.primary
   readonly property int lead: Math.round(island.compactH * 0.62)          // leading item size
   readonly property int edge: Math.round((island.compactH - lead) / 2) + 2 // inset from the end
+  // Claude's mascot uses the island's full height: feet near the bottom edge,
+  // the rest is room for its flag, dumbbells and leaps.
+  readonly property int mascotSize: Math.round(island.compactH * 0.68)
+  readonly property int mascotInset: 4
+  readonly property real mascotHeadroom: island.compactH - mascotInset - 1 - Math.ceil(mascotSize * 86 / 107)
+  function mascotGround(box) { return (island.compactH - box) / 2 - mascotInset }
   readonly property var session: island.agents.focusSession
   readonly property var agentProfile: island.profile(session ? session.agent : "")
   readonly property string agentState: island.agents.displayState(session)
@@ -88,15 +94,21 @@ Page {
       width: view.lead; height: view.lead
       anchors.verticalCenter: parent.verticalCenter
       AgentSpinner {
+        id: halfSpinner
         agent: half.agentId
         anchors.centerIn: parent
-        size: Math.round(view.lead * 0.82)
-        visible: half.look.icon === ""
+        anchors.horizontalCenterOffset: mascot ? 5 : 0
+        size: mascot ? view.mascotSize : Math.round(view.lead * 0.82)
+        phase: half.st
+        headroom: view.mascotHeadroom
+        ground: view.mascotGround(height)
+        visible: half.look.icon === "" || celebrates
+        readonly property bool celebrates: mascot && half.st === "done"
         running: half.working
       }
       Icon {
         anchors.centerIn: parent
-        visible: half.look.icon !== ""
+        visible: half.look.icon !== "" && !halfSpinner.celebrates
         name: half.look.icon
         size: Math.round(view.lead * 0.8)
         color: half.look.tone === "green" ? Theme.green : half.look.tone === "red" ? Theme.red : Theme.secondary
@@ -181,15 +193,23 @@ Page {
       width: view.lead; height: view.lead
       anchors.verticalCenter: parent.verticalCenter
       AgentSpinner {
+        id: agentSpinner
         agent: view.session ? view.session.agent : island.agentId
         anchors.centerIn: parent
-        size: Math.round(view.lead * 0.82)
-        visible: view.look.icon === ""
+        anchors.horizontalCenterOffset: mascot ? 5 : 0
+        size: mascot ? view.mascotSize : Math.round(view.lead * 0.82)
+        phase: view.agentState
+        // It walks the free stretch up to the text.
+        roam: Math.max(0, Math.min(140, Math.floor((agentText.x - agentLead.x - size - 20) / 4) * 4))
+        headroom: view.mascotHeadroom
+        ground: view.mascotGround(height)
+        visible: view.look.icon === "" || celebrates
+        readonly property bool celebrates: mascot && view.agentState === "done"
         running: view.agentWorking
       }
       Icon {
         anchors.centerIn: parent
-        visible: view.look.icon !== ""
+        visible: view.look.icon !== "" && !agentSpinner.celebrates
         name: view.look.icon
         size: Math.round(view.lead * 0.8)
         color: view.look.tone === "green" ? Theme.green : view.look.tone === "red" ? Theme.red : Theme.secondary
@@ -197,6 +217,7 @@ Page {
     }
 
     Row {
+      id: agentText
       anchors.right: parent.right
       anchors.rightMargin: view.edge + 4
       anchors.verticalCenter: parent.verticalCenter

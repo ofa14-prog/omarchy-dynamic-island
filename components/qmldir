@@ -2,6 +2,7 @@ module components
 singleton Theme 1.0 Theme.qml
 IslandButton 1.0 IslandButton.qml
 AgentSpinner 1.0 AgentSpinner.qml
+Mascot 1.0 Mascot.qml
 Equalizer 1.0 Equalizer.qml
 ProgressRing 1.0 ProgressRing.qml
 Page 1.0 Page.qml

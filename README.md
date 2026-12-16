@@ -117,6 +117,10 @@ Liquid Glass shots are taken with the optional [HyprGlass](#real-liquid-glass-wi
 - **Agent**: follows Omarchy's default agent (`omarchy default agent …`): its name, mark, colors and
   spinner. Every session, what it is doing right now, elapsed time; jump to its terminal, open its
   folder in your editor, start a new session.
+- **Claude mascot**: in place of Claude Code's spinner, the mascot walks around while it thinks,
+  lifts weights while a tool runs, waves a flag when it needs you, and throws confetti when it is
+  done (`"claudeMascot": false` brings the spinner back). Animations by
+  [Ayotomiwa Wale-Durojaye](https://ayotomcs.me/claude-mascot).
 - **AI tab**: named after what is running: the agent's mark and name when one agent has a live
   session, only the marks when several do (two, then "…"), and "AI" when none does.
 - **Agent bar**: with several agents running (or, when none runs, several installed), the AI
@@ -294,6 +298,7 @@ Optional `~/.config/omarchy/dynamic-island.json`; changes apply live.
 | `autoExpandPermission` | `true` | Open on Claude permission requests |
 | `hideOnFullscreen` | `true` | Hide over fullscreen windows (alerts still show) |
 | `peekOnTrackChange` / `peekOnAgentDone` | `true` | |
+| `claudeMascot` | `true` | The Claude mascot acts out what Claude Code is doing; `false` keeps its spinner |
 | `agentQuietSeconds` | `180` | A busy turn with no sign of life for this long shows as "quiet" |
 | `shortcuts` | `[]` | Empty uses your defaults. Example: `[{"icon":"globe","label":"Web","command":["omarchy-launch-browser"]}]`. Actions: `agent`, `editor`, `browser`, `files`, `terminal`, `screenshot`, `stopwatch`, `{"action":"timer","seconds":600}`, `page:<name>` |
 

@@ -11,6 +11,17 @@ Item {
   property string agent: "claude"
   property bool running: true
   property int size: 16
+  // Claude's mascot stands in for the glyph; `phase` is the session's display
+  // state (AgentBridge), `roam` and `headroom` the room it has to act in.
+  property string phase: running ? "thinking" : "ready"
+  property real roam: 0
+  property real headroom: size * 0.3
+  property real ground: 0          // how far its feet sit below the box
+  readonly property bool mascot: Theme.mascot && agent === "claude"
+  readonly property string mood: phase === "thinking" ? "thinking"
+    : phase === "tool" || phase === "compacting" ? "tool"
+    : phase === "waiting" || phase === "input" ? "flag"
+    : phase === "done" ? "done" : "rest"
   readonly property var profile: Agents.get(agent)
   // Near-white brand colors turn near-black on the light island.
   property color color: Theme.light && Qt.lighter(profile.color, 1.0).hslLightness > 0.82 ? "#1d1d1f" : profile.color
@@ -30,9 +41,21 @@ Item {
   Timer {
     interval: spinner.profile.interval
     repeat: true
-    running: spinner.running && spinner.visible && !Theme.reduceMotion
+    running: !spinner.mascot && spinner.running && spinner.visible && !Theme.reduceMotion
     onTriggered: spinner.step = (spinner.step + 1) % spinner.sequence.length
     onRunningChanged: if (!running) spinner.step = spinner.restFrame
+  }
+
+  Loader {
+    active: spinner.mascot
+    sourceComponent: Mascot {
+      unit: spinner.size / 107
+      mood: spinner.mood
+      roam: spinner.roam
+      headroom: spinner.headroom
+      x: -padLeft
+      y: spinner.height - height + spinner.ground
+    }
   }
 
   readonly property string frame: sequence[Math.min(step, sequence.length - 1)] || ""
@@ -62,7 +85,7 @@ Item {
     }
   }
   Text {
-    visible: !spinner.braille
+    visible: !spinner.braille && !spinner.mascot
     anchors.centerIn: parent
     text: spinner.frame
     font.family: Theme.mono

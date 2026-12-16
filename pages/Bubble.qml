@@ -172,6 +172,7 @@ Item {
       visible: bubble.kind === "agent"
       anchors.centerIn: parent
       size: Math.round(bubble.width * 0.5)
+      phase: island.agents.displayState(island.agents.focusSession)
       running: island.agents.busy && island.agents.pending.length === 0
     }
     Rectangle {

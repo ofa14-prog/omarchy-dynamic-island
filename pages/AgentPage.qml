@@ -518,6 +518,7 @@ GlassSheen { strength: 0.7 }
               anchors.centerIn: parent
               agent: row.s.agent || "claude"
               size: 20
+              phase: agents.displayState(row.s)
               visible: agents.look(row.s).icon === ""
               running: page.working(row.s)
             }

@@ -13,6 +13,12 @@
 - `icons/brand/antigravity.svg` — the Antigravity mark from
   [LobeHub Icons](https://github.com/lobehub/lobe-icons) (`@lobehub/icons-static-svg`, MIT
   License), recolored white. A trademark of Google, used only to identify the agent.
+- `components/MascotData.js` — frames and timing of the Claude mascot's animations by
+  [Ayotomiwa Wale-Durojaye](https://ayotomcs.me/claude-mascot), from
+  [their Codrops article](https://tympanus.net/codrops/2026/05/05/reverse-engineering-claude-ais-mascot-animations-with-svg-and-gsap/),
+  included with the author's permission (December 2026). The mascot itself is Anthropic's,
+  used only to show what Claude Code is doing; this project is not affiliated with or endorsed
+  by Anthropic.
 
 App icons for your browser, editor, file manager and terminal are not shipped:
 they are read from your installed apps and icon theme at runtime.

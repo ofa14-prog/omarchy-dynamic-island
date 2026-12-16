@@ -98,6 +98,7 @@ Item {
     screen: "",
     peekOnTrackChange: true,
     peekOnAgentDone: true,
+    claudeMascot: true,     // false: Claude Code's own spinner glyph
     autoExpandPermission: true,
     hideOnFullscreen: true,
     glass: true,            // Liquid Glass: translucent, blurred, light on the edges, liquid merges
@@ -123,6 +124,7 @@ Item {
   }
 
   Binding { target: Theme; property: "reduceMotion"; value: island.cfg("reduceMotion") === true }
+  Binding { target: Theme; property: "mascot"; value: island.cfg("claudeMascot") !== false }
 
   // English unless set; "auto" follows the system language when the island
   // has it (en, es, ru, tr) and falls back to English.
@@ -402,7 +404,7 @@ Item {
       if (island.cfg("autoExpandPermission")) {
         island.openPage("permission", "alert")
       } else {
-        island.peek("agent:" + request.agent, I18n.t("%1 izin istiyor").arg(island.profile(request.agent).name), request.project + " · " + request.tool, island.profile(request.agent).color, 3500)
+        island.peek("agent:" + request.agent + ":flag", I18n.t("%1 izin istiyor").arg(island.profile(request.agent).name), request.project + " · " + request.tool, island.profile(request.agent).color, 3500)
       }
     }
     onPermissionResolved: (requestId, how) => {
@@ -420,13 +422,13 @@ Item {
     }
     onSessionFinished: s => {
       if (island.cfg("peekOnAgentDone") !== false && island.cfg("peekOnClaudeDone") !== false && island.mode !== "expanded")
-        island.peek("agent:" + s.agent, I18n.t("%1 bitirdi").arg(island.profile(s.agent).name), s.project + (s.lastDuration ? " · " + island.duration(s.lastDuration) : ""), island.profile(s.agent).color, 2600, "agent")
+        island.peek("agent:" + s.agent + ":done", I18n.t("%1 bitirdi").arg(island.profile(s.agent).name), s.project + (s.lastDuration ? " · " + island.duration(s.lastDuration) : ""), island.profile(s.agent).color, 2600, "agent")
     }
     onSessionNeedsInput: (s, message) => {
       if (island.mode === "expanded") return
       var title = (s.state === "notice" ? I18n.t("%1 izin istiyor") : message ? I18n.t("%1 soruyor") : I18n.t("%1 seni bekliyor")).arg(island.profile(s.agent).name)
       var detail = s.state === "notice" ? (s.title || s.project) : (message || s.project)
-      island.peek("agent:" + s.agent, title, detail, island.profile(s.agent).color, 4000, "agent")
+      island.peek("agent:" + s.agent + ":flag", title, detail, island.profile(s.agent).color, 4000, "agent")
     }
   }
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- The Claude mascot in place of Claude Code's spinner glyph, acting out its state: walking
+  (thinking), lifting weights (tool), waving a flag (needs you), throwing confetti (done). Also in
+  the banners. Animations by Ayotomiwa Wale-Durojaye, used with permission (`icons/NOTICE.md`).
+  `claudeMascot: false` keeps the spinner.
+
 ## 1.20.6
 
 - Artwork cache bounded against a media player that sends many large artwork URLs: at most 8

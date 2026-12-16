@@ -11,6 +11,7 @@ QtObject {
 
   // Set from config. Springs become short fades and nothing wobbles or shakes.
   property bool reduceMotion: false
+  property bool mascot: true     // Claude Code as its mascot instead of the spinner glyph
 
   property color bg: "#000000"
   // Light appearance (white island, dark content).
