@@ -169,6 +169,8 @@ Page {
     }
     Column {
       visible: page.overview
+      Reveal { id: rvOverview; trigger: page.shown; delay: 80; dy: 18 }
+      transform: rvOverview.move
       width: parent.width
       spacing: 8
       Repeater {
@@ -248,230 +250,389 @@ Page {
       }
     }
 
-    // ---- header
+    // ---- header: an orbit. The agent's mark in the middle (it turns while
+    // the agent works, like Claude Code's own spinner), its sessions as moons
+    // on a tilted ring (orange and pulsing when one needs you, fast while it
+    // works), and the usage as two arcs round it: 5 hours inside, 7 days
+    // outside. Beside it the agent's name in tall letters and a status line.
     Item {
+      id: header
       visible: !page.overview
       width: parent.width
-      height: 30
-      Row {
-        id: headRow
-        anchors.verticalCenter: parent.verticalCenter
-        spacing: 10
-        // Room left of the usage readout; the session count gives way first.
-        readonly property real room: parent.width - (usageRow.visible ? usageRow.width + 14 : 0)
+      height: 96
+
+      readonly property var busyOnes: page.allSessions.filter(x => agents.isBusy(x))
+      readonly property var needOnes: page.allSessions.filter(x => agents.needsYou(x)).concat(agents.pending.filter(r => r.agent === page.agentId))
+      readonly property bool busy: busyOnes.length > 0
+
+      Item {
+        id: orbit
+        Reveal { id: rvOrbit; trigger: page.shown; fromScale: 0.55; fromRotation: -120; dy: 0; duration: 760 }
+        transform: rvOrbit.move
+        width: 96; height: 96
+        readonly property real cx: width / 2
+        readonly property real cy: height / 2
+        property real phase: 0
+        property real spin: 0
+        FrameAnimation {
+          running: page.shown && !Theme.reduceMotion
+          onTriggered: {
+            orbit.phase = (orbit.phase + frameTime * (header.busy ? 1.6 : 0.45)) % (Math.PI * 2000)
+            if (header.busy) orbit.spin = (orbit.spin + frameTime * 120) % 360
+          }
+        }
+        // Opening the page, the arcs sweep in.
+        property real intro: 1
+        Connections {
+          target: page
+          function onShownChanged() { if (page.shown && !Theme.reduceMotion) { orbit.intro = 0; orbitIntro.restart() } }
+        }
+        NumberAnimation { id: orbitIntro; target: orbit; property: "intro"; from: 0; to: 1; duration: 900; easing.type: Easing.OutCubic }
+        onIntroChanged: arcs.requestPaint()
+
+        // Usage arcs.
+        Canvas {
+          id: arcs
+          anchors.fill: parent
+          readonly property real s5: Math.max(0, agents.usage.session)
+          readonly property real s7: Math.max(0, agents.usage.weekly)
+          readonly property color tint: page.tint
+          readonly property color track: Theme.ink(Theme.light ? 0.1 : 0.12)
+          onS5Changed: requestPaint()
+          onS7Changed: requestPaint()
+          onTintChanged: requestPaint()
+          function tone(v) { return v >= 0.9 ? Theme.red : v >= 0.7 ? Theme.orange : tint }
+          onPaint: {
+            var ctx = getContext("2d"), c = width / 2
+            ctx.reset()
+            ctx.lineCap = "round"
+            var rings = [[c - 3, s7, 3], [c - 10, s5, 3]]
+            for (var k = 0; k < rings.length; k++) {
+              var r = rings[k][0], v = rings[k][1]
+              ctx.strokeStyle = track
+              ctx.lineWidth = rings[k][2]
+              ctx.beginPath(); ctx.arc(c, c, r, 0, Math.PI * 2); ctx.stroke()
+              if (agents.usage.session < 0) continue
+              var a = Math.min(1, v) * orbit.intro * Math.PI * 2
+              if (a < 0.01) continue
+              ctx.strokeStyle = tone(v)
+              ctx.beginPath(); ctx.arc(c, c, r, -Math.PI / 2, -Math.PI / 2 + a, false); ctx.stroke()
+            }
+          }
+        }
+        // The tilted ring the moons travel on.
+        Canvas {
+          id: ring
+          anchors.fill: parent
+          readonly property color col: Qt.rgba(page.tint.r, page.tint.g, page.tint.b, 0.45)
+          onColChanged: requestPaint()
+          onPaint: {
+            var ctx = getContext("2d")
+            ctx.reset()
+            ctx.save()
+            ctx.translate(orbit.cx, orbit.cy)
+            ctx.rotate(-0.35)
+            ctx.scale(1, 0.36)
+            ctx.strokeStyle = col
+            ctx.lineWidth = 2.6
+            ctx.setLineDash([1.5, 3.5])
+            ctx.beginPath(); ctx.arc(0, 0, 33, 0, Math.PI * 2); ctx.stroke()
+            ctx.restore()
+          }
+        }
+        // The moons: one per session (at most six). Behind the mark on the
+        // far half of the ring, smaller and dimmer there.
+        Repeater {
+          model: page.allSessions.slice(0, 6)
+          delegate: Rectangle {
+            id: moon
+            required property var modelData
+            required property int index
+            readonly property bool busy: agents.isBusy(modelData)
+            readonly property bool needs: agents.needsYou(modelData)
+            readonly property real th: orbit.phase * (busy ? 1.4 : 1) + index * Math.PI * 2 / Math.min(6, page.allSessions.length)
+            readonly property real ex: Math.cos(th) * 33 * orbit.intro
+            readonly property real ey: Math.sin(th) * 33 * 0.36 * orbit.intro
+            readonly property bool far: ey < 0
+            readonly property real depth: (Math.sin(th) + 1) / 2      // 0 far … 1 near
+            x: orbit.cx + ex * Math.cos(-0.35) - ey * Math.sin(-0.35) - width / 2
+            y: orbit.cy + ex * Math.sin(-0.35) + ey * Math.cos(-0.35) - height / 2
+            z: far ? 0 : 2
+            width: 11; height: 11; radius: 5.5
+            scale: 0.65 + depth * 0.6
+            opacity: 0.55 + depth * 0.45
+            color: needs ? Theme.orange : busy ? page.tint : Theme.fg
+            border.width: 2
+            border.color: Theme.light ? "#ffffff" : "#101012"
+            // Needs you: a halo pulses round it.
+            Rectangle {
+              anchors.centerIn: parent
+              width: parent.width + 8; height: width; radius: width / 2
+              color: "transparent"
+              border.width: 1.5
+              border.color: Theme.orange
+              visible: moon.needs
+              SequentialAnimation on opacity {
+                running: moon.needs && page.shown && !Theme.reduceMotion
+                loops: Animation.Infinite
+                NumberAnimation { from: 0.9; to: 0; duration: 900; easing.type: Easing.OutCubic }
+              }
+              SequentialAnimation on scale {
+                running: moon.needs && page.shown && !Theme.reduceMotion
+                loops: Animation.Infinite
+                NumberAnimation { from: 0.6; to: 1.5; duration: 900; easing.type: Easing.OutCubic }
+              }
+            }
+          }
+        }
+        // The mark.
         Icon {
-          visible: !agentBar.visible
-          anchors.verticalCenter: parent.verticalCenter
+          z: 1
+          anchors.centerIn: parent
           source: page.logo
           name: page.logo ? "" : "sparkles"
           color: page.tint
-          size: 22
+          size: 34
+          rotation: orbit.spin
+          scale: orbitMouse.containsMouse ? 1.1 : 1
+          Behavior on scale { SpringAnimation { spring: 5; damping: 0.35; epsilon: 0.005 } }
         }
-
-        // ---- agent bar: the current agent's mark and a chevron; click to
-        // open it sideways onto every installed agent, click one to switch.
-        Rectangle {
-          id: agentBar
-          visible: island.barAgents.length > 1
-          anchors.verticalCenter: parent.verticalCenter
-          property bool open: false
-          readonly property int chip: 30
-          // Current agent first, the rest after it.
-          readonly property var order: [page.agentId].concat(island.barAgents.filter(a => a !== page.agentId))
-          readonly property int closedW: chip + 18
-          readonly property int openW: order.length * (chip + 2) + 2
-          // Another agent has a session running, or one that needs you.
-          readonly property bool othersBusy: agents.sessionList.some(x => x.agent !== page.agentId && agents.isBusy(x))
-          readonly property bool othersNeed: agents.sessionList.some(x => x.agent !== page.agentId && agents.needsYou(x))
-            || agents.pending.some(r => r.agent !== page.agentId)
-          width: open ? openW : closedW
-          height: chip + 4
-          radius: height / 2
-          color: open ? Theme.fill : barMouse.containsMouse ? Theme.fillHover : "transparent"
-GlassSheen { visible: Theme.glass && agentBar.open }
-          clip: true
-          Behavior on width {
-            enabled: !Theme.reduceMotion
-            NumberAnimation { duration: Theme.ms(240); easing.type: Easing.OutCubic }
-          }
-          Behavior on color { ColorAnimation { duration: Theme.ms(140) } }
-
-          Accessible.role: Accessible.ComboBox
-          Accessible.name: I18n.t("Ajan") + ": " + page.product
-          Accessible.description: I18n.t("Tıkla: ajanları göster")
-          Accessible.onPressAction: open = !open
-
-          // The closed bar's whole area toggles it.
-          MouseArea {
-            id: barMouse
-            anchors.fill: parent
-            enabled: !agentBar.open
-            hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
-            onClicked: agentBar.open = true
-          }
-
-          Row {
-            x: 2
-            anchors.verticalCenter: parent.verticalCenter
-            spacing: 2
-            Repeater {
-              model: agentBar.order
-              delegate: Item {
-                id: chipItem
-                required property string modelData
-                required property int index
-                readonly property bool current: modelData === page.agentId
-                readonly property var mine: agents.sessionList.filter(x => x.agent === modelData)
-                readonly property bool busy: mine.some(x => agents.isBusy(x))
-                readonly property bool needs: mine.some(x => agents.needsYou(x)) || agents.pending.some(r => r.agent === modelData)
-                width: agentBar.chip
-                height: agentBar.chip
-                opacity: agentBar.open || current ? 1 : 0
-                Behavior on opacity { NumberAnimation { duration: Theme.ms(160) } }
-
-                Rectangle {
-                  anchors.fill: parent
-                  radius: width / 2
-                  color: chipItem.current && agentBar.open ? Theme.fillHover
-                    : chipMouse.containsMouse ? Theme.fill : "transparent"
-                }
-                Icon {
-                  anchors.centerIn: parent
-                  source: island.logoFor(chipItem.modelData)
-                  name: source ? "" : "sparkles"
-                  color: island.profile(chipItem.modelData).color
-                  size: 19
-                }
-                // A session of this agent is running (dot) or needs you (pulsing).
-                Rectangle {
-                  visible: (chipItem.busy || chipItem.needs) && !chipItem.current
-                  anchors.right: parent.right
-                  anchors.top: parent.top
-                  anchors.margins: 2
-                  width: 8; height: 8; radius: 4
-                  color: chipItem.needs ? Theme.orange : island.profile(chipItem.modelData).color
-                  border.width: 1.5
-                  border.color: Theme.bg
-                  SequentialAnimation on opacity {
-                    running: chipItem.needs && !Theme.reduceMotion && page.shown
-                    loops: Animation.Infinite
-                    onRunningChanged: if (!running) parent.opacity = 1
-                    NumberAnimation { to: 0.3; duration: 600; easing.type: Easing.InOutSine }
-                    NumberAnimation { to: 1; duration: 600; easing.type: Easing.InOutSine }
-                  }
-                }
-                MouseArea {
-                  id: chipMouse
-                  anchors.fill: parent
-                  enabled: agentBar.open
-                  hoverEnabled: true
-                  cursorShape: Qt.PointingHandCursor
-                  onClicked: {
-                    // Close first: switching reorders the chips and this
-                    // delegate may be gone right after.
-                    var pick = chipItem.modelData
-                    agentBar.open = false
-                    if (pick !== page.agentId) { page.pickedId = ""; island.viewAgent = pick }
-                  }
-                }
-                Accessible.role: Accessible.RadioButton
-                Accessible.name: island.profile(modelData).product
-                Accessible.checked: current
-              }
-            }
-          }
-          // Chevron while closed; a dot on it when another agent is busy
-          // (its color) or needs you (orange, pulsing).
-          Icon {
-            id: chevron
-            anchors.right: parent.right
-            anchors.rightMargin: 4
-            anchors.verticalCenter: parent.verticalCenter
-            name: "chevron-up"
-            size: 13
-            rotation: 90
-            color: Theme.tertiary
-            visible: !agentBar.open
-          }
-          Rectangle {
-            visible: !agentBar.open && (agentBar.othersBusy || agentBar.othersNeed)
-            x: chevron.x + 7
-            y: chevron.y - 4
-            width: 7; height: 7; radius: 3.5
-            color: agentBar.othersNeed ? Theme.orange : Theme.secondary
-            SequentialAnimation on opacity {
-              running: agentBar.othersNeed && !Theme.reduceMotion && page.shown
-              loops: Animation.Infinite
-              onRunningChanged: if (!running) parent.opacity = 1
-              NumberAnimation { to: 0.3; duration: 600; easing.type: Easing.InOutSine }
-              NumberAnimation { to: 1; duration: 600; easing.type: Easing.InOutSine }
-            }
-          }
-        }
-
-        Label {
-          id: productLabel
-          anchors.verticalCenter: parent.verticalCenter
-          text: page.product
-          font.pixelSize: 16
-          strong: true
-          readonly property real lead: agentBar.visible ? agentBar.width : 22
-          width: Math.min(implicitWidth, headRow.room - lead - 10)
-        }
-        Label {
-          id: countLabel
-          anchors.verticalCenter: parent.verticalCenter
-          visible: !agentBar.open && productLabel.lead + productLabel.implicitWidth + implicitWidth + 20 <= headRow.room
-          text: page.allSessions.length > 0 ? I18n.count(page.allSessions.length, "session") : ""
-          font.pixelSize: 13
-          color: Theme.tertiary
+        MouseArea {
+          id: orbitMouse
+          anchors.fill: parent
+          hoverEnabled: true
+          cursorShape: Qt.PointingHandCursor
+          onClicked: agents.openUsage()
+          Accessible.role: Accessible.Button
+          Accessible.name: I18n.t("Kullanım ayrıntıları")
         }
       }
-      // Compact usage readout; click for Omarchy's full usage panel.
-      Row {
-        id: usageRow
+
+      Column {
+        anchors.left: orbit.right
+        anchors.leftMargin: 14
         anchors.right: parent.right
         anchors.verticalCenter: parent.verticalCenter
-        spacing: 12
-        visible: agents.usage.session >= 0
-        Repeater {
-          model: [
-            { label: I18n.t("5s"), v: agents.usage.session },
-            { label: I18n.t("7g"), v: agents.usage.weekly }
-          ]
-          delegate: Row {
-            required property var modelData
-            spacing: 6
-            visible: modelData.v >= 0
-            Label { text: modelData.label; font.pixelSize: 12; color: Theme.tertiary; anchors.verticalCenter: parent.verticalCenter }
+        spacing: 0
+
+        Row {
+          id: headRow
+          spacing: 10
+          Text {
+            id: productLabel
+            Reveal { id: rvProduct; trigger: page.shown; delay: 80; dx: 26; dy: 0 }
+            transform: rvProduct.move
+            anchors.verticalCenter: parent.verticalCenter
+            text: page.product
+            textFormat: Text.PlainText
+            font.family: Theme.clockFont
+            font.pixelSize: 44
+            font.variableAxes: ({ "wght": 480 })
+            color: Theme.fg
+            elide: Text.ElideRight
+            width: Math.min(implicitWidth, header.width - orbit.width - 14 - (agentBar.visible ? agentBar.width + 10 : 0))
+          }
+
             Rectangle {
-              width: 40; height: 6; radius: 3
+              id: agentBar
+              visible: island.barAgents.length > 1
               anchors.verticalCenter: parent.verticalCenter
-              color: Theme.fill
-        GlassSheen {}
-GlassSheen { strength: 0.7 }
+              property bool open: false
+              readonly property int chip: 30
+              // Current agent first, the rest after it.
+              readonly property var order: [page.agentId].concat(island.barAgents.filter(a => a !== page.agentId))
+              readonly property int closedW: chip + 18
+              readonly property int openW: order.length * (chip + 2) + 2
+              // Another agent has a session running, or one that needs you.
+              readonly property bool othersBusy: agents.sessionList.some(x => x.agent !== page.agentId && agents.isBusy(x))
+              readonly property bool othersNeed: agents.sessionList.some(x => x.agent !== page.agentId && agents.needsYou(x))
+                || agents.pending.some(r => r.agent !== page.agentId)
+              width: open ? openW : closedW
+              height: chip + 4
+              radius: height / 2
+              color: open ? Theme.fill : barMouse.containsMouse ? Theme.fillHover : "transparent"
+    GlassSheen { visible: Theme.glass && agentBar.open }
+              clip: true
+              Behavior on width {
+                enabled: !Theme.reduceMotion
+                NumberAnimation { duration: Theme.ms(240); easing.type: Easing.OutCubic }
+              }
+              Behavior on color { ColorAnimation { duration: Theme.ms(140) } }
+
+              Accessible.role: Accessible.ComboBox
+              Accessible.name: I18n.t("Ajan") + ": " + page.product
+              Accessible.description: I18n.t("Tıkla: ajanları göster")
+              Accessible.onPressAction: open = !open
+
+              // The closed bar's whole area toggles it.
+              MouseArea {
+                id: barMouse
+                anchors.fill: parent
+                enabled: !agentBar.open
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: agentBar.open = true
+              }
+
+              Row {
+                x: 2
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: 2
+                Repeater {
+                  model: agentBar.order
+                  delegate: Item {
+                    id: chipItem
+                    required property string modelData
+                    required property int index
+                    readonly property bool current: modelData === page.agentId
+                    readonly property var mine: agents.sessionList.filter(x => x.agent === modelData)
+                    readonly property bool busy: mine.some(x => agents.isBusy(x))
+                    readonly property bool needs: mine.some(x => agents.needsYou(x)) || agents.pending.some(r => r.agent === modelData)
+                    width: agentBar.chip
+                    height: agentBar.chip
+                    opacity: agentBar.open || current ? 1 : 0
+                    Behavior on opacity { NumberAnimation { duration: Theme.ms(160) } }
+
+                    Rectangle {
+                      anchors.fill: parent
+                      radius: width / 2
+                      color: chipItem.current && agentBar.open ? Theme.fillHover
+                        : chipMouse.containsMouse ? Theme.fill : "transparent"
+                    }
+                    Icon {
+                      anchors.centerIn: parent
+                      source: island.logoFor(chipItem.modelData)
+                      name: source ? "" : "sparkles"
+                      color: island.profile(chipItem.modelData).color
+                      size: 19
+                    }
+                    // A session of this agent is running (dot) or needs you (pulsing).
+                    Rectangle {
+                      visible: (chipItem.busy || chipItem.needs) && !chipItem.current
+                      anchors.right: parent.right
+                      anchors.top: parent.top
+                      anchors.margins: 2
+                      width: 8; height: 8; radius: 4
+                      color: chipItem.needs ? Theme.orange : island.profile(chipItem.modelData).color
+                      border.width: 1.5
+                      border.color: Theme.bg
+                      SequentialAnimation on opacity {
+                        running: chipItem.needs && !Theme.reduceMotion && page.shown
+                        loops: Animation.Infinite
+                        onRunningChanged: if (!running) parent.opacity = 1
+                        NumberAnimation { to: 0.3; duration: 600; easing.type: Easing.InOutSine }
+                        NumberAnimation { to: 1; duration: 600; easing.type: Easing.InOutSine }
+                      }
+                    }
+                    MouseArea {
+                      id: chipMouse
+                      anchors.fill: parent
+                      enabled: agentBar.open
+                      hoverEnabled: true
+                      cursorShape: Qt.PointingHandCursor
+                      onClicked: {
+                        // Close first: switching reorders the chips and this
+                        // delegate may be gone right after.
+                        var pick = chipItem.modelData
+                        agentBar.open = false
+                        if (pick !== page.agentId) { page.pickedId = ""; island.viewAgent = pick }
+                      }
+                    }
+                    Accessible.role: Accessible.RadioButton
+                    Accessible.name: island.profile(modelData).product
+                    Accessible.checked: current
+                  }
+                }
+              }
+              // Chevron while closed; a dot on it when another agent is busy
+              // (its color) or needs you (orange, pulsing).
+              Icon {
+                id: chevron
+                anchors.right: parent.right
+                anchors.rightMargin: 4
+                anchors.verticalCenter: parent.verticalCenter
+                name: "chevron-up"
+                size: 13
+                rotation: 90
+                color: Theme.tertiary
+                visible: !agentBar.open
+              }
               Rectangle {
-                width: Math.max(6, parent.width * Math.min(1, modelData.v))
-                height: parent.height; radius: 3
-                color: modelData.v >= 0.9 ? Theme.red : modelData.v >= 0.7 ? Theme.orange : page.tint
+                visible: !agentBar.open && (agentBar.othersBusy || agentBar.othersNeed)
+                x: chevron.x + 7
+                y: chevron.y - 4
+                width: 7; height: 7; radius: 3.5
+                color: agentBar.othersNeed ? Theme.orange : Theme.secondary
+                SequentialAnimation on opacity {
+                  running: agentBar.othersNeed && !Theme.reduceMotion && page.shown
+                  loops: Animation.Infinite
+                  onRunningChanged: if (!running) parent.opacity = 1
+                  NumberAnimation { to: 0.3; duration: 600; easing.type: Easing.InOutSine }
+                  NumberAnimation { to: 1; duration: 600; easing.type: Easing.InOutSine }
+                }
               }
             }
-            Label { text: Math.round(modelData.v * 100) + "%"; font.pixelSize: 12; tabular: true; color: Theme.secondary; anchors.verticalCenter: parent.verticalCenter }
+
+        }
+
+        // Status in the racing face: sessions, working, waiting.
+        Text {
+          id: countLabel
+          Reveal { id: rvCount; trigger: page.shown; delay: 140; dx: 20; dy: 0 }
+          transform: rvCount.move
+          width: parent.width
+          elide: Text.ElideRight
+          text: page.allSessions.length === 0 && header.needOnes.length === 0 ? I18n.t("Oturum yok")
+            : I18n.count(page.allSessions.length, "session")
+              + (header.busyOnes.length > 0 ? "  ·  " + I18n.t("%1 çalışıyor").arg(header.busyOnes.length) : "")
+              + (header.needOnes.length > 0 ? "  ·  " + I18n.t("%1 seni bekliyor").arg(header.needOnes.length) : "")
+          textFormat: Text.PlainText
+          font.family: Theme.raceFont
+          font.pixelSize: 14
+          color: header.needOnes.length > 0 ? Theme.orange : header.busy ? page.tint : Theme.secondary
+        }
+        // Usage in numbers, matching the arcs.
+        Row {
+          id: usageRow
+          Reveal { id: rvUsage; trigger: page.shown; delay: 190; dx: 16; dy: 0 }
+          transform: rvUsage.move
+          topPadding: 4
+          spacing: 14
+          visible: agents.usage.session >= 0
+          Repeater {
+            model: [
+              { label: I18n.t("5s"), v: agents.usage.session },
+              { label: I18n.t("7g"), v: agents.usage.weekly }
+            ]
+            delegate: Row {
+              required property var modelData
+              spacing: 5
+              visible: modelData.v >= 0
+              Text {
+                anchors.baseline: pct.baseline
+                text: modelData.label
+                textFormat: Text.PlainText
+                font.pixelSize: 11
+                color: Theme.tertiary
+              }
+              Text {
+                id: pct
+                text: Math.round(modelData.v * 100 * orbit.intro) + "%"
+                textFormat: Text.PlainText
+                font.family: Theme.raceFont
+                font.pixelSize: 15
+                color: modelData.v >= 0.9 ? Theme.red : modelData.v >= 0.7 ? Theme.orange : Theme.fg
+              }
+            }
           }
         }
-      }
-      MouseArea {
-        anchors.fill: usageRow
-        cursorShape: Qt.PointingHandCursor
-        onClicked: agents.openUsage()
-        Accessible.role: Accessible.Button
-        Accessible.name: I18n.t("Kullanım ayrıntıları")
       }
     }
 
     // ---- sessions
     Column {
+      Reveal { id: rvSessions; trigger: page.shown; delay: 220; dy: 18 }
+      transform: rvSessions.move
       width: parent.width
       spacing: 8
       visible: page.sessions.length > 0
@@ -610,6 +771,8 @@ GlassSheen { strength: 0.7 }
     // bottom; scroll up to read back and it stays where you left it.
     Rectangle {
       id: feed
+      Reveal { id: rvFeed; trigger: page.shown; delay: 280; dy: 22 }
+      transform: rvFeed.move
       readonly property var s: page.previewSession
       readonly property bool busy: s !== null && agents.isBusy(s)
       readonly property var lines: page.feedLines(s && agents.previewOf === s.id ? agents.previewItems : [], s ? s.agent : "", busy)
@@ -814,6 +977,8 @@ GlassSheen {}
     // ---- message box: type to the watched session
     Rectangle {
       id: composer
+      Reveal { id: rvComposer; trigger: page.shown; delay: 330; dy: 22 }
+      transform: rvComposer.move
       readonly property var s: page.previewSession
       readonly property bool can: s !== null && agents.canMessage(s)
       readonly property color tint: island.profile(s ? s.agent : "").color

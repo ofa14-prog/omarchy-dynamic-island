@@ -2,10 +2,10 @@ import QtQuick
 import QtQuick.Effects
 import "../components"
 
-// A small popover card for the Home page's flag and palette: an opaque
-// sheet with a title, a soft shadow and a little arrow on its right edge
-// pointing at the button that opened it. It grows out of that arrow and
-// fades in; closing, it shrinks back into it.
+// A small popover card (Home's flag and palette, Music's player): an
+// opaque sheet with a title, a soft shadow and a little arrow pointing at
+// what opened it: on its right edge, or with arrowTop on its top edge. It
+// grows out of that arrow and fades in; closing, it shrinks back into it.
 Item {
   id: pop
 
@@ -13,6 +13,9 @@ Item {
   property string title: ""
   // Where the arrow points, in this item's y (the opening button's centre).
   property real arrowY: 26
+  // With arrowTop, the arrow is on the top edge at arrowX instead.
+  property bool arrowTop: false
+  property real arrowX: 30
   default property alias content: body.data
 
   width: 228
@@ -21,7 +24,7 @@ Item {
   opacity: open ? 1 : 0
   visible: opacity > 0.01
   scale: open ? 1 : 0.88
-  transformOrigin: Item.Right
+  transformOrigin: arrowTop ? Item.TopLeft : Item.Right
   Behavior on opacity { NumberAnimation { duration: Theme.ms(150); easing.type: Easing.OutCubic } }
   Behavior on scale {
     enabled: !Theme.reduceMotion
@@ -39,8 +42,8 @@ Item {
   // The arrow: a square turned 45°, half under the sheet.
   Rectangle {
     width: 12; height: 12
-    x: sheet.width - 7
-    y: Math.max(14, Math.min(sheet.height - 26, pop.arrowY - 6))
+    x: pop.arrowTop ? Math.max(16, Math.min(sheet.width - 28, pop.arrowX - 6)) : sheet.width - 7
+    y: pop.arrowTop ? -5 : Math.max(14, Math.min(sheet.height - 26, pop.arrowY - 6))
     rotation: 45
     color: sheet.color
     border.width: 1
@@ -57,9 +60,9 @@ Item {
   }
   // Covers the arrow's inner half, so it joins the sheet without a seam.
   Rectangle {
-    width: 8; height: 14
-    x: sheet.width - 9
-    y: Math.max(14, Math.min(sheet.height - 26, pop.arrowY - 6)) - 1
+    width: pop.arrowTop ? 14 : 8; height: pop.arrowTop ? 8 : 14
+    x: pop.arrowTop ? Math.max(16, Math.min(sheet.width - 28, pop.arrowX - 6)) - 1 : sheet.width - 9
+    y: pop.arrowTop ? 1 : Math.max(14, Math.min(sheet.height - 26, pop.arrowY - 6)) - 1
     color: sheet.color
   }
 

@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.22.0
+
+- Music as a turntable: the artwork is the record's label, the record spins while it plays and
+  runs down when it stops, the tone arm travels across it with the song (drag it to seek, scroll
+  over the record to scratch 5 s). The player list opens from the line under the title.
+- Timer as a kitchen dial: a slice from twelve o'clock shows the minutes left; drag or scroll the
+  dial to set it, the knob starts and pauses, the figures roll, and the dial rings like a bell.
+- Shelf as a clothesline: files hang as polaroids on clothespins, the line sags as it fills and
+  while files are dragged over, new files drop onto it and the cards sway.
+- Claude page header as an orbit: the agent's mark turns while it works, sessions circle it as
+  moons, and the 5-hour and 7-day usage are arcs round it.
+- Every page now opens like Home: its pieces come in one after another.
+
 ## 1.21.0
 
 - Home page redrawn: a big clock in Smooch Sans whose digits roll as the minutes turn, the battery
