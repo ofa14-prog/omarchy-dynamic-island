@@ -28,6 +28,10 @@ Item {
   property bool lit: false           // hovered: swell
   property bool pressed: false       // pressed: lift
   property bool takeFill: false
+  // Apple-style "interactive glass" (swell, glint, bloom). Off: hover and
+  // press look as in the plain themes (a lighter fill, the surface's own
+  // scale), which is what every surface uses now.
+  property bool interactive: false
   property color fill: Theme.fill
   readonly property real k: strength
 
@@ -42,7 +46,7 @@ Item {
     : hover.hovered ? Qt.point(hover.point.position.x - inflate, hover.point.position.y - inflate)
     : Qt.point(parent ? parent.width / 2 : 0, parent ? parent.height * 0.3 : 0)
 
-  readonly property real target: Theme.reduceMotion ? 0 : touching ? 3.4 : hovering ? 2.6 : 0
+  readonly property real target: Theme.reduceMotion || !interactive ? 0 : touching ? 3.4 : hovering ? 2.6 : 0
   property real inflate: target
   Behavior on inflate {
     enabled: !Theme.reduceMotion
@@ -50,8 +54,8 @@ Item {
   }
 
   // Elastic pull toward the pointer while pressed (a few px at most).
-  readonly property real pullX: touching && !Theme.reduceMotion && parent ? Math.max(-3, Math.min(3, (at.x - parent.width / 2) * 0.06)) : 0
-  readonly property real pullY: touching && !Theme.reduceMotion && parent ? Math.max(-2, Math.min(2, (at.y - parent.height / 2) * 0.06)) : 0
+  readonly property real pullX: interactive && touching && !Theme.reduceMotion && parent ? Math.max(-3, Math.min(3, (at.x - parent.width / 2) * 0.06)) : 0
+  readonly property real pullY: interactive && touching && !Theme.reduceMotion && parent ? Math.max(-2, Math.min(2, (at.y - parent.height / 2) * 0.06)) : 0
   property real dx: pullX
   property real dy: pullY
   Behavior on dx { enabled: !Theme.reduceMotion; SpringAnimation { spring: 4; damping: 0.3; epsilon: 0.05 } }
@@ -63,8 +67,8 @@ Item {
   anchors.margins: -inflate
   transform: Translate { x: sheen.dx; y: sheen.dy }
 
-  HoverHandler { id: hover; enabled: sheen.visible }
-  PointHandler { id: touch; enabled: sheen.visible; acceptedButtons: Qt.LeftButton }
+  HoverHandler { id: hover; enabled: sheen.visible && sheen.interactive }
+  PointHandler { id: touch; enabled: sheen.visible && sheen.interactive; acceptedButtons: Qt.LeftButton }
 
   // The surface's own fill steps aside so the swelling body carries it.
   Binding {
@@ -72,6 +76,7 @@ Item {
     property: "color"
     value: "transparent"
     when: sheen.visible && sheen.takeFill
+    restoreMode: Binding.RestoreBinding
   }
 
   readonly property real r: Math.max(0, sheen.radius + inflate)
@@ -82,6 +87,15 @@ Item {
     radius: sheen.r
     visible: sheen.takeFill
     color: sheen.fill
+  }
+  // Hover and press, as in the plain themes: the fill steps up a shade.
+  Rectangle {
+    anchors.fill: parent
+    radius: sheen.r
+    color: Theme.inkColor
+    opacity: sheen.pressed ? (Theme.light ? 0.12 : 0.18) : sheen.lit ? (Theme.light ? 0.055 : 0.09) : 0
+    visible: opacity > 0.001
+    Behavior on opacity { NumberAnimation { duration: Theme.ms(140) } }
   }
   // Highlight across the top: a soft wash that thins out by the middle.
   Rectangle {
@@ -99,7 +113,7 @@ Item {
     id: glow
     anchors.fill: parent
     // 0 = off, ~0.45 = hover glint, 1 = pressed bloom.
-    property real level: Theme.reduceMotion ? 0 : sheen.touching ? 1 : sheen.hovering ? 0.45 : 0
+    property real level: Theme.reduceMotion || !sheen.interactive ? 0 : sheen.touching ? 1 : sheen.hovering ? 0.45 : 0
     Behavior on level {
       NumberAnimation { duration: glow.level > 0.5 ? Theme.ms(140) : Theme.ms(420); easing.type: Easing.OutCubic }
     }

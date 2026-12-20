@@ -73,12 +73,11 @@ FocusScope {
       fill: button.prominent ? button.tint : button.fillColor
       lit: button.hovered
       pressed: button.down
-      pointer: mouse.containsMouse || mouse.pressed ? Qt.point(mouse.mouseX, mouse.mouseY) : null
       strength: button.prominent ? 0.8 : 1
     }
     readonly property bool glassy: Theme.glass && (button.filled || button.prominent)
-    scale: glassy ? (button.down ? 1.05 : 1)
-      : button.down ? 0.92 : button.hovered ? 1.06 : 1
+    // Same in every theme: hovering grows the button a little, a press sinks it.
+    scale: button.down ? 0.92 : button.hovered ? 1.06 : 1
 
     Behavior on color { ColorAnimation { duration: Theme.ms(140) } }
     Behavior on scale {

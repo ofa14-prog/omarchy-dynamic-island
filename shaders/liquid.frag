@@ -73,8 +73,12 @@ float scene(vec2 p) {
 void main() {
     vec2 p = qt_TexCoord0 * size;
     float d = scene(p);
-    float aa = max(fwidth(d), 0.0001);
-    float cover = clamp(0.5 - d / aa, 0.0, 1.0);
+    // One device pixel, in this item's logical units. Taken from the
+    // coordinates rather than fwidth(d): the field's gradient is not 1 where
+    // bodies blend, and fwidth(d) there smeared the edge over several pixels
+    // (soft, stair-stepped corners at fractional scales).
+    float px = max(length(fwidth(p)) * 0.70710678, 0.0001);
+    float cover = clamp(0.5 - d / px, 0.0, 1.0);
     if (cover <= 0.0) { fragColor = vec4(0.0); return; }
 
     // Outward normal from the field.
@@ -83,17 +87,19 @@ void main() {
     float nl = length(n);
     n = nl > 0.0001 ? n / nl : vec2(0.0, -1.0);
 
-    float inside = -d;                                   // px from the edge
-    // Lensing: light gathered in a thin band along the edge, strongest where
-    // the edge faces the light, with a softer counter-highlight opposite.
+    float inside = -d / px;                              // device px from the edge
+    // Lensing: a crisp hairline of light right on the edge (about one device
+    // pixel, like the rim of real glass), strongest where the edge faces the
+    // light, with a softer counter-highlight opposite. A narrow inner glow
+    // under it, kept tight so the silhouette stays sharp.
     float facing = dot(n, light);
-    float band = 1.0 - smoothstep(0.0, 2.4, inside);
-    float halo = 1.0 - smoothstep(0.0, 9.0, inside);
-    float spec = pow(max(facing, 0.0), 2.0) + 0.3 * pow(max(-facing, 0.0), 2.0);
-    float edge = band * (0.06 + 0.42 * spec) * rim;
-    float glow = halo * (0.035 + 0.06 * max(facing, 0.0)) * rim;
+    float band = 1.0 - smoothstep(0.6, 1.6, inside);
+    float halo = 1.0 - smoothstep(0.0, 5.0, inside);
+    float spec = pow(max(facing, 0.0), 2.0) + 0.35 * pow(max(-facing, 0.0), 2.0);
+    float edge = band * (0.14 + 0.46 * spec) * rim;
+    float glow = halo * (0.02 + 0.045 * max(facing, 0.0)) * rim;
     // A broad sheen across the top, as light falls on curved glass.
-    float top = clamp(1.0 - inside / 40.0, 0.0, 1.0) * max(-n.y, 0.0) * 0.04;
+    float top = clamp(1.0 - inside * px / 40.0, 0.0, 1.0) * max(-n.y, 0.0) * 0.04;
 
     float lit = edge + glow + top + energy * (0.06 + 0.25 * band);
     // The music's colours live in the glass: a faint film across it (left
@@ -107,7 +113,7 @@ void main() {
     float a = clamp(tint.a + lit * 0.9 + ambMix * 0.06, 0.0, 1.0);
     // Light glass: a hairline of shade just inside the edge (alpha only, so
     // it darkens whatever is behind), under the highlight.
-    float outline = (1.0 - smoothstep(0.0, 1.2, inside)) * dark * 0.22;
+    float outline = (1.0 - smoothstep(0.6, 1.6, inside)) * dark * 0.24;
     col *= 1.0 - outline * 0.4;
     a = clamp(a + outline, 0.0, 1.0);
     fragColor = vec4(col, a) * cover * qt_Opacity;

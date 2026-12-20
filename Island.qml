@@ -100,6 +100,7 @@ Item {
     peekOnAgentDone: true,
     autoExpandPermission: true,
     hideOnFullscreen: true,
+    miniIslands: true,      // a small island on every other screen (time, music, timer, notifications)
     glass: true,            // Liquid Glass: translucent, blurred, light on the edges, liquid merges
     glassOpacity: 0.56,     // how dark the glass is (0..1)
     ambient: true,          // artwork-colored glow around the island while music plays
@@ -287,9 +288,14 @@ Item {
     if (Theme.light && out.color.hslLightness > 0.82) { out.color = "#1d1d1f"; out.glow = "#6e6e73" }
     return out
   }
+  // White marks (OpenAI, OpenCode, Antigravity…) have a near-black twin
+  // for the light island, where white would vanish.
+  readonly property var whiteLogos: ["antigravity", "cursor", "githubcopilot", "openai", "opencode", "x"]
   function logoFor(id) {
     var p = Agents.get(id)
-    return p.logo ? Qt.resolvedUrl("icons/brand/" + p.logo + ".svg") : ""
+    if (!p.logo) return ""
+    var dark = Theme.light && whiteLogos.indexOf(p.logo) !== -1
+    return Qt.resolvedUrl("icons/brand/" + p.logo + (dark ? "-dark" : "") + ".svg")
   }
 
   readonly property var editorLabels: ({
@@ -337,17 +343,116 @@ Item {
     barSetup.running = true
   }
 
-  readonly property var shortcuts: {
+  // ---- shortcuts
+  // The Home page's cards. `shortcuts` in the config lists them in order:
+  //   { "action": "browser" }   a built-in (editor, browser, files, terminal,
+  //                             agent, screenshot, record)
+  //   { "app": "org.gnome.Nautilus" }   any installed app, by desktop id
+  //   { "label": "…", "command": [...], "icon": "…" }   a command of your own
+  // Empty or missing: the defaults below. The picker on the Home page edits it.
+  readonly property var builtinShortcuts: ["browser", "files", "terminal", "editor", "agent", "screenshot", "record"]
+  readonly property var defaultShortcuts: [{ action: "browser" }, { action: "files" }, { action: "terminal" },
+    { action: "editor" }, { action: "screenshot" }, { action: "record" }]
+  function builtinInfo(action) {
+    if (action === "agent") return { label: agentName, image: agentLogo, icon: "sparkles", entry: null }
+    if (action === "editor") return { label: editorLabels[apps.editor] || apps.editorName || I18n.t("Editör"), image: apps.editorIcon, icon: "code", entry: apps.editorEntry }
+    if (action === "browser") return { label: apps.browserEntry ? apps.browserEntry.name : I18n.t("Tarayıcı"), image: apps.browserIcon, icon: "globe", entry: apps.browserEntry }
+    if (action === "files") return { label: I18n.t("Dosyalar"), image: apps.filesIcon, icon: "folder", entry: apps.filesEntry }
+    if (action === "terminal") return { label: I18n.t("Terminal"), image: apps.terminalIcon, icon: "terminal", entry: apps.terminalEntry }
+    if (action === "screenshot") return { label: I18n.t("Ekran görüntüsü"), image: "", icon: "camera", entry: null, tone: "#0A84FF" }
+    if (action === "record") return { label: I18n.t("Ekran kaydı"), image: "", icon: "video", entry: null, tone: "#FF453A" }
+    return null
+  }
+  function shortcutKey(item) {
+    if (!item) return ""
+    if (item.app) return "app:" + item.app
+    if (item.action) return "action:" + item.action
+    return "cmd:" + (item.label || "") + "|" + JSON.stringify(item.command || "")
+  }
+  function resolveShortcut(item) {
+    if (!item) return null
+    var out = {}
+    for (var k in item) out[k] = item[k]
+    out.key = shortcutKey(item)
+    if (item.app) {
+      var e = apps.all.length ? (DesktopEntries.byId(String(item.app)) || DesktopEntries.heuristicLookup(String(item.app))) : null
+      if (!e && !item.label) return null
+      out.entry = e
+      out.label = item.label || (e ? e.name : String(item.app))
+      out.image = item.image || apps.iconOf(e)
+      out.icon = item.icon || "arrow-up-right"
+    } else if (item.action && builtinInfo(item.action)) {
+      var b = builtinInfo(item.action)
+      out.entry = b.entry
+      out.label = item.label || b.label
+      out.image = item.image !== undefined ? item.image : b.image
+      out.icon = item.icon || b.icon
+      out.tone = b.tone || ""
+    } else {
+      out.entry = null
+      out.label = item.label || ""
+      out.icon = item.icon || "arrow-up-right"
+      out.image = item.image || ""
+    }
+    return out
+  }
+  readonly property var shortcutConfig: {
     var list = cfg("shortcuts")
-    if (list && list.length) return list
-    return [
-      { action: "agent", label: agentName, image: agentLogo, icon: "sparkles" },
-      { action: "editor", label: editorLabels[apps.editor] || apps.editorName, image: apps.editorIcon, icon: "code" },
-      { action: "browser", label: I18n.t("Tarayıcı"), image: apps.browserIcon, icon: "globe" },
-      { action: "files", label: I18n.t("Dosyalar"), image: apps.filesIcon, icon: "folder" },
-      { action: "terminal", label: I18n.t("Terminal"), image: apps.terminalIcon, icon: "terminal" },
-      { action: "screenshot", label: I18n.t("Ekran"), icon: "camera" }
-    ]
+    if (!list || !list.length) return defaultShortcuts
+    var out = []
+    for (var i = 0; i < list.length; i++) if (list[i]) out.push(list[i])
+    return out
+  }
+  readonly property var shortcuts: {
+    void apps.all.length
+    var out = []
+    for (var i = 0; i < shortcutConfig.length; i++) {
+      var r = resolveShortcut(shortcutConfig[i])
+      if (r) out.push(r)
+    }
+    return out
+  }
+  function hasShortcut(item) {
+    var key = shortcutKey(item)
+    return shortcutConfig.some(x => shortcutKey(x) === key)
+  }
+  function toggleShortcut(item) {
+    var key = shortcutKey(item)
+    var list = shortcutConfig.filter(x => shortcutKey(x) !== key)
+    if (list.length === shortcutConfig.length) list.push(item.app ? { app: item.app } : { action: item.action })
+    setConfig("shortcuts", list)
+  }
+  function moveShortcut(from, to) {
+    var list = shortcutConfig.slice()
+    if (from < 0 || from >= list.length || to < 0 || to >= list.length || from === to) return
+    var it = list.splice(from, 1)[0]
+    list.splice(to, 0, it)
+    setConfig("shortcuts", list)
+  }
+  // Open windows, by app id: a card whose app is open shows it.
+  readonly property var openAppIds: {
+    var out = {}
+    var list = ToplevelManager.toplevels ? ToplevelManager.toplevels.values : []
+    for (var i = 0; i < list.length; i++) {
+      var id = String(list[i].appId || "").toLowerCase()
+      if (id) out[id] = true
+    }
+    return out
+  }
+  function isOpen(item) {
+    if (!item || !item.entry) return false
+    var e = item.entry
+    var ids = [String(e.id || ""), String(e.startupClass || ""), String(e.id || "").split(".").pop()]
+    for (var i = 0; i < ids.length; i++) if (ids[i] && openAppIds[ids[i].toLowerCase()]) return true
+    return false
+  }
+  function launchEntry(e) {
+    if (!e) return
+    if (e.runInTerminal) {
+      var cmd = (e.command || []).map(w => String(w)).filter(w => !/^%[a-zA-Z]$/.test(w))
+      if (cmd.length) { Quickshell.execDetached(["omarchy-launch-tui"].concat(cmd)); return }
+    }
+    Quickshell.execDetached(["uwsm-app", "--", "gtk-launch", "--", String(e.id) + ".desktop"])
   }
 
   // Models hand nested arrays to JS as list wrappers, not Arrays; copy.
@@ -374,12 +479,20 @@ Item {
     if (action === "stopwatch") { timer.startStopwatch(); openPage("timer"); return }
     if (action === "timer") { timer.startCountdown(Number(item.seconds) || 300); openPage("timer"); return }
     if (action.indexOf("page:") === 0) { openPage(action.substring(5)); return }
-    if (action === "agent") agents.newSession()
+    if (item.app) {
+      if (!item.entry) { console.warn("dynamic-island: app not installed:", item.app); return }
+      launchEntry(item.entry)
+    }
+    else if (action === "agent") agents.newSession()
     else if (action === "editor") apps.openEditor()
     else if (action === "browser") apps.openBrowser()
     else if (action === "files") apps.openFiles()
     else if (action === "terminal") apps.openTerminal()
-    else if (action === "screenshot") Quickshell.execDetached(["omarchy-capture-screenshot"])
+    else if (action === "screenshot") { captureThen(["omarchy-capture-screenshot"]); return }
+    else if (action === "record") {
+      if (recording.active) { recording.stop(); collapse(); return }
+      captureThen(["omarchy-capture-screenrecording"]); return
+    }
     else {
       var cmd = argv(item.command)
       if (!cmd.length) { console.warn("dynamic-island: shortcut has no action or command:", JSON.stringify(item)); return }
@@ -387,8 +500,99 @@ Item {
     }
     collapse()
     // Apps take a second or two to show up; say it's coming.
-    if (action !== "screenshot")
+    if (action !== "screenshot" && action !== "record")
       peek(item.image ? "app:" + item.image : (item.icon || "arrow-up-right"), I18n.t("Açılıyor"), item.label || "", Theme.fg, 1600)
+  }
+
+  // ---- screen capture
+  // Omasnap freezes the screen the moment it starts, and the recorder's
+  // region picker draws over it: an island caught mid-close would be frozen
+  // into the shot. So the island leaves at once (its surface is unmapped, no
+  // fade), the tool starts a few frames later, and the island comes back
+  // when the tool's own layer closes. The same happens for captures started
+  // from Omarchy's hotkeys: the island steps aside while their layer is up.
+  property bool captureHidden: false
+  property var captureArgv: []
+  function captureThen(argv) {
+    captureArgv = argv
+    captureHidden = true
+    peekTimer.stop()
+    mode = "compact"
+    pageSlide = 0
+    collapseTimer.stop()
+    captureStart.restart()
+    captureFallback.restart()
+  }
+  Timer {
+    id: captureStart
+    interval: 140
+    onTriggered: Quickshell.execDetached(island.captureArgv)
+  }
+  // The tool never showed its layer (cancelled, missing): come back anyway.
+  Timer {
+    id: captureFallback
+    interval: 2500
+    onTriggered: if (!island.captureLayerUp) island.captureHidden = false
+  }
+  property bool captureLayerUp: false
+  readonly property var captureLayers: ["omasnap", "selection", "slurp"]
+  Timer {
+    id: captureShow
+    interval: 220
+    onTriggered: if (!island.captureLayerUp) island.captureHidden = false
+  }
+  Connections {
+    target: Hyprland
+    function onRawEvent(event) {
+      if (event.name !== "openlayer" && event.name !== "closelayer") return
+      var ns = String(event.data || "").trim()
+      if (island.captureLayers.indexOf(ns) === -1) return
+      if (event.name === "openlayer") {
+        island.captureLayerUp = true
+        island.captureHidden = true
+        captureFallback.stop()
+      } else {
+        island.captureLayerUp = false
+        captureShow.restart()
+        if (ns === "omasnap") shotProbe.look(3)
+      }
+    }
+  }
+  // A screenshot was saved: the island shows it (bounded thumbnail from
+  // ArtCache) with its name; a click opens it. Omasnap saves a moment after
+  // its overlay closes, so the folder is asked a few times.
+  Process {
+    id: shotProbe
+    property int tries: 0
+    function look(n) { tries = n; shotRetry.restart() }
+    command: ["sh", "-c",
+      "d=\"${OMASNAP_SCREENSHOT_DIR:-${OMARCHY_SCREENSHOT_DIR:-}}\"; " +
+      "[ -n \"$d\" ] || d=\"$(xdg-user-dir PICTURES 2>/dev/null || echo \"$HOME/Pictures\")/Screenshots\"; " +
+      "find \"$d\" -maxdepth 1 -type f \\( -name '*.png' -o -name '*.jpg' \\) -newermt '-12 seconds' -printf '%T@ %p\\n' 2>/dev/null | sort -n | tail -n 1 | cut -d' ' -f2- | head -c 4096"]
+    stdout: StdioCollector {
+      onStreamFinished: {
+        var path = text.trim()
+        if (path && path.indexOf("/") === 0) {
+          var url = "file://" + path.split("%").join("%25").split("#").join("%23").split("?").join("%3F")
+          ArtCache.request(url)
+          island.peek("shot:" + url, I18n.t("Ekran görüntüsü kaydedildi"), path.replace(/^.*\//, ""), Theme.fg, 3200, "open:" + path)
+        } else if (shotProbe.tries > 0) shotRetry.restart()
+      }
+    }
+  }
+  Timer {
+    id: shotRetry
+    interval: 450
+    onTriggered: { shotProbe.tries--; if (!shotProbe.running) shotProbe.running = true }
+  }
+  // Recording starts and stops: a short banner, as on iOS.
+  Connections {
+    target: recordingSvc
+    function onActiveChanged() {
+      if (!recordingSvc.probed) return
+      if (recordingSvc.active) island.peek("video", I18n.t("Kayıt başladı"), I18n.t("Durdurmak için tıkla"), Theme.red, 1800, "home")
+      else island.peek("check", I18n.t("Ekran kaydı kaydedildi"), "", Theme.green, 2600)
+    }
   }
 
   // ================================================================ services
@@ -507,6 +711,7 @@ Item {
   readonly property var battery: UPower.displayDevice
   readonly property bool hasBattery: battery && battery.isLaptopBattery
   readonly property real batteryPercent: hasBattery ? (battery.percentage <= 1 ? battery.percentage * 100 : battery.percentage) : 0
+  readonly property bool batteryCharging: hasBattery && !UPower.onBattery
   property bool lastOnBattery: true
   // Debounced: a loose cable or a dock can flap the power state.
   Connections {
@@ -704,6 +909,7 @@ Item {
     page = "home"
     mode = "compact"
     peek("restart", I18n.t("Ada yenilendi"), "", Theme.green, 1500)
+    if (minisLaunched) minisReplay.restart()
   }
 
   // Full: restarts the whole Omarchy shell (bar included), which reloads the
@@ -797,8 +1003,9 @@ Item {
         try {
           var data = JSON.parse(text)
           var found = null
+          var targetMon = barProbe.monitor || (window.screen ? window.screen.name : "") || (island.focusedMonitor ? island.focusedMonitor.name : "")
           for (var mon in data) {
-            if (barProbe.monitor && mon !== barProbe.monitor) continue
+            if (targetMon && mon !== targetMon) continue
             var levels = data[mon].levels || {}
             for (var lv in levels) {
               var list = levels[lv]
@@ -806,6 +1013,20 @@ Item {
                 var l = list[i]
                 if (l.namespace === "omarchy-bar" && l.w > l.h && l.y <= 4) found = { y: l.y, h: l.h }
               }
+            }
+          }
+          if (!found) {
+            for (var mon in data) {
+              var levels = data[mon].levels || {}
+              for (var lv in levels) {
+                var list = levels[lv]
+                for (var i = 0; i < list.length; i++) {
+                  var l = list[i]
+                  if (l.namespace === "omarchy-bar" && l.w > l.h && l.y <= 4) { found = { y: l.y, h: l.h }; break }
+                }
+                if (found) break
+              }
+              if (found) break
             }
           }
           // A bar that is reloading is briefly missing: keep the last fit
@@ -825,7 +1046,7 @@ Item {
   Timer {
     // Right after a shell (re)start the bar may not exist yet: look again
     // quickly until it does, then only now and then.
-    interval: island.barSettled ? 60000 : 250
+    interval: island.barSettled ? 10000 : 250
     repeat: true
     running: true
     triggeredOnStart: true
@@ -835,22 +1056,23 @@ Item {
     }
   }
 
+  // The Islands bar draws its pills from 6 px below the surface's top edge to
+  // its bottom (islandEdgeGap): the closed island takes exactly that band, so
+  // it is as tall as the pills on its left and right and lines up with them.
+  readonly property int islandsEdgeGap: 6
   readonly property int compactH: {
     var v = cfg("compactHeight")
     if (typeof v === "number" && v > 0) return v
-    if (!barGeom) return 34
-    // Floating "island" bars leave a gap above their pills: match the pill
-    // (Islands: 8 px above, the pill runs to 1 px off the surface's bottom).
-    // Slim bars (Omarchy's stock bar is 26–30 px): a little air above and
-    // below so the island floats in the bar instead of filling it.
-    return barGeom.h >= 40 ? Math.min(38, barGeom.h - 9) : Math.max(22, barGeom.h - 4)
+    if (!barGeom) return onIslandsBar ? 32 : 34
+    if (onIslandsBar || barGeom.h >= 36) return Math.max(24, Math.min(44, barGeom.h - islandsEdgeGap))
+    return Math.max(22, barGeom.h - 4)
   }
   readonly property int topY: {
     var v = cfg("topOffset")
     if (typeof v === "number" && v >= 0) return v
-    if (!barGeom) return 6
-    return barGeom.h >= 40 ? barGeom.y + barGeom.h - compactH - 1
-      : barGeom.y + Math.max(0, Math.round((barGeom.h - compactH) / 2))
+    if (!barGeom) return onIslandsBar ? islandsEdgeGap : 6
+    if (onIslandsBar || barGeom.h >= 36) return barGeom.y + barGeom.h - compactH
+    return barGeom.y + Math.max(0, Math.round((barGeom.h - compactH) / 2))
   }
   // ---- Liquid Glass
   // The island is a translucent glass body (components/LiquidGlass.qml) on
@@ -874,11 +1096,15 @@ Item {
   Connections {
     target: Hyprland
     function onRawEvent(event) {
-      if (event.name !== "configreloaded") return
-      if (!barProbe.running) barProbe.running = true
-      if (island.glassOn && !hyprGlassProbe.running) hyprGlassProbe.running = true
-      if (island.glassOn) glassSetup.run()
-      hyprGlassSetup.run()
+      if (event.name === "configreloaded" || event.name === "focusedmon" || event.name === "monitoradded" || event.name === "monitorremoved") {
+        island.barSettled = false
+        island.barStable = 0
+        barProbe.monitor = window.screen ? window.screen.name : ""
+        if (!barProbe.running) barProbe.running = true
+        if (island.glassOn && !hyprGlassProbe.running) hyprGlassProbe.running = true
+        if (island.glassOn) glassSetup.run()
+        hyprGlassSetup.run()
+      }
     }
   }
 
@@ -914,11 +1140,11 @@ Item {
   Timer { running: island.glassOn; repeat: true; triggeredOnStart: true; interval: 60000; onTriggered: hyprGlassProbe.running = true }
 
   property real jelly: 0
-  function wobble(amount) {
-    if (!glassOn || Theme.reduceMotion) return
-    jellyAnim.amount = amount
-    jellyAnim.restart()
-  }
+  // The jelly stretched the glass on its own (an underdamped spring, several
+  // swings) while the content stayed put: on every open, close, peek and
+  // press it read as the closed island flickering and jumping. Kept off; the
+  // springs on the island's size give the motion.
+  function wobble(amount) {}
   SequentialAnimation {
     id: jellyAnim
     property real amount: 0
@@ -1002,7 +1228,165 @@ Item {
     ScriptAction { script: island.intro = "done" }
   }
 
-  readonly property int expandedW: cfg("expandedWidth")
+  // ---- mini islands
+  // Every other screen gets a small island of its own (pages/MiniIsland.qml):
+  // the time, what is playing, a running timer, and for a moment the
+  // island's notifications and what was just copied. At start-up, once the
+  // island has landed, a drop of glass buds off each side that has a screen
+  // beyond it, pinches off, flies out over the screen's edge and lands on
+  // the next screen, where it grows into that screen's mini island.
+  readonly property bool miniOn: cfg("miniIslands") !== false
+  readonly property var screenObj: window.screen
+  readonly property string screenName: window.screen ? window.screen.name : ""
+  // Directions are "left", "right", "up", "down": where another screen
+  // lies from this one, by the larger of the offsets between their middles
+  // (so the drop follows how the screens are actually arranged).
+  signal launchMinis(bool fly)                // start-up (fly: the drops are on their way)
+  signal budLaunched(string dir)              // a drop has left the island
+  signal dropCrossed(string dir, real speed)  // …and gone over that screen's edge (px/ms)
+  property bool minisLaunched: false
+  // The bud: 0..1 along its way out of the island, per direction.
+  property real budLeft: 0
+  property real budRight: 0
+  property real budUp: 0
+  property real budDown: 0
+  function budProgress(dir) { return dir === "right" ? budRight : dir === "left" ? budLeft : dir === "down" ? budDown : budUp }
+  readonly property int budMs: 460
+  readonly property real budR0: Math.max(9, Math.round(compactH * 0.34))
+  readonly property real budRun: 40
+  // Where the drop's centre is, past the island's end, as it buds (t 0..0.62,
+  // swelling out with a neck of glass) and then breaks away (t 0.62..1,
+  // speeding up, the neck snapping).
+  function budDist(t) {
+    var u = Math.min(1, t / 0.62), e = 1 - Math.pow(1 - u, 3)
+    var v = Math.max(0, (t - 0.62) / 0.38)
+    return -budR0 * 0.9 + e * (budR0 * 0.9 + 20) + v * v * budRun
+  }
+  function budRadius(t) {
+    var u = Math.min(1, t / 0.62)
+    return budR0 * (0.3 + 0.7 * (1 - Math.pow(1 - u, 3)))
+  }
+  // How far from the island's middle the drop sets off: its end, or the
+  // outer side of a bubble on that side.
+  function budEnd(side) {
+    var b = side > 0 ? rightBubble : leftBubble
+    if (b.visible && b.opacity > 0.3) {
+      var c = stage.mapFromItem(b, side > 0 ? b.width : 0, 0)
+      return Math.max(shape.width / 2, Math.abs(c.x - shape.width / 2))
+    }
+    return shape.width / 2
+  }
+  // Its speed as it leaves, px/ms: the flight on goes on from it.
+  readonly property real budExitV: 2 * budRun / (0.38 * budMs)
+  function dirTo(from, to) {
+    if (!from || !to) return "right"
+    var dx = (to.x + to.width / 2) - (from.x + from.width / 2)
+    var dy = (to.y + to.height / 2) - (from.y + from.height / 2)
+    return Math.abs(dx) >= Math.abs(dy) ? (dx > 0 ? "right" : "left") : (dy > 0 ? "down" : "up")
+  }
+  function dirHasScreen(dir) {
+    var me = window.screen
+    if (!me) return false
+    var all = Quickshell.screens
+    for (var i = 0; i < all.length; i++)
+      if (all[i].name !== me.name && dirTo(me, all[i]) === dir) return true
+    return false
+  }
+
+  // The drop flies every time the island starts: with Hyprland, after the
+  // shell restarts (the restart button), and after "reset island" (the
+  // restart button's right click). IPC `minisDrop` plays it too.
+  onIntroDoneChanged: if (introDone && !minisLaunched) minisLaunch.restart()
+  Timer {
+    id: minisLaunch
+    interval: 280
+    onTriggered: if (!island.minisLaunched) island.startMinis(true)
+  }
+  // After a reset: once its notice has gone and the island is closed.
+  Timer {
+    id: minisReplay
+    interval: 1900
+    onTriggered: {
+      if (island.mode === "compact") island.startMinis(true)
+      else if (island.mode === "peek") restart()
+    }
+  }
+  function startMinis(fly) {
+    fly = fly && miniOn && Quickshell.screens.length > 1 && !Theme.reduceMotion && mode === "compact" && !fullscreenHidden
+    // Told first, so the screens waiting for a drop do not just pop in.
+    launchMinis(fly)
+    minisLaunched = true
+    if (!fly) return
+    flash()
+    if (dirHasScreen("right")) budAnimRight.restart()
+    if (dirHasScreen("left")) budAnimLeft.restart()
+    if (dirHasScreen("down")) budAnimDown.restart()
+    if (dirHasScreen("up")) budAnimUp.restart()
+  }
+  SequentialAnimation {
+    id: budAnimRight
+    NumberAnimation { target: island; property: "budRight"; from: 0.001; to: 1; duration: island.budMs }
+    ScriptAction { script: { island.budRight = 0; island.budLaunched("right") } }
+  }
+  SequentialAnimation {
+    id: budAnimLeft
+    NumberAnimation { target: island; property: "budLeft"; from: 0.001; to: 1; duration: island.budMs }
+    ScriptAction { script: { island.budLeft = 0; island.budLaunched("left") } }
+  }
+  SequentialAnimation {
+    id: budAnimDown
+    NumberAnimation { target: island; property: "budDown"; from: 0.001; to: 1; duration: island.budMs }
+    ScriptAction { script: { island.budDown = 0; island.budLaunched("down") } }
+  }
+  SequentialAnimation {
+    id: budAnimUp
+    NumberAnimation { target: island; property: "budUp"; from: 0.001; to: 1; duration: island.budMs }
+    ScriptAction { script: { island.budUp = 0; island.budLaunched("up") } }
+  }
+  // The glass of the closed island, for the mini islands to match.
+  readonly property color compactTint: hyprGlassOn ? Qt.rgba(Theme.bg.r, Theme.bg.g, Theme.bg.b, 0.04)
+    : !glassOn ? Qt.rgba(Theme.bg.r, Theme.bg.g, Theme.bg.b, 1)
+    : Theme.light ? Qt.rgba(Theme.bg.r, Theme.bg.g, Theme.bg.b, Math.max(0.08, Math.min(0.95, (Number(cfg("glassOpacityLight")) || 0.26) + 0.10)))
+    : Qt.rgba(Theme.bg.r, Theme.bg.g, Theme.bg.b, Math.max(0.36, Math.min(0.95, Number(cfg("glassOpacity")) || 0.56)))
+
+  // What was just copied, for the mini islands: kind (text, image, files,
+  // secret) and a count (characters or files). Never the contents.
+  signal copied(string kind, int count)
+  Process {
+    id: copyWatch
+    property double startedAt: 0
+    property double lastAt: 0
+    running: island.miniOn && Quickshell.screens.length > 1
+    onRunningChanged: if (running) startedAt = Date.now()
+    command: ["wl-paste", "--watch", "sh", "-c", `
+t=$(timeout 1 wl-paste --list-types 2>/dev/null)
+case "$t" in
+  *x-kde-passwordManagerHint*) cat >/dev/null; echo "secret 0" ;;
+  *image/*) cat >/dev/null; echo "image 0" ;;
+  *text/uri-list*) cat >/dev/null; echo "files $(timeout 1 wl-paste --type text/uri-list 2>/dev/null | grep -c '^file:')" ;;
+  *) echo "text $(wc -m | tr -d ' ')" ;;
+esac`]
+    stdout: SplitParser {
+      onRead: line => {
+        var now = Date.now()
+        // The first event is the clipboard as it was at start; and some
+        // clipboard managers take a copy over again right after.
+        if (now - copyWatch.startedAt < 1500 || now - copyWatch.lastAt < 400) return
+        copyWatch.lastAt = now
+        var p = String(line).trim().split(" ")
+        var n = Number(p[1]) || 0
+        if (p[0] === "text" && n === 0) return
+        island.copied(p[0], n)
+      }
+    }
+  }
+
+  readonly property int expandedW: {
+    var v = cfg("expandedWidth")
+    var base = typeof v === "number" && v >= 320 && v <= 800 ? v : 500
+    if (window.screen && window.screen.width > 0) return Math.min(base, window.screen.width - 32)
+    return base
+  }
 
   // The layer surface is only as big as the island can get: its open width
   // plus room for the shadow, shake and jelly, and short while closed, tall
@@ -1098,8 +1482,48 @@ Item {
   // ================================================================ fullscreen
 
   readonly property var focusedMonitor: Hyprland.focusedMonitor
-  readonly property bool fullscreenHidden: cfg("hideOnFullscreen") && !alertActive && mode === "compact"
-    && focusedMonitor && focusedMonitor.activeWorkspace && focusedMonitor.activeWorkspace.hasFullscreen === true
+  // Hidden over a fullscreen window on the island's own screen (not the
+  // focused one: the island can be pinned to another screen), notifications
+  // included; an alert (a permission request) still shows, and so does the
+  // island opened on purpose.
+  readonly property bool fullscreenHidden: !!cfg("hideOnFullscreen") && !alertActive && mode !== "expanded"
+    && fullscreenOn[screenName] === true
+  // Screen name → a real fullscreen window (not just maximized) on the
+  // workspace it shows (or its open special workspace). Read from hyprctl:
+  // Quickshell's hasFullscreen counts maximized windows and is not kept up
+  // to date for unfocused screens. The mini islands use it too.
+  property var fullscreenOn: ({})
+  Process {
+    id: fullscreenProbe
+    command: ["sh", "-c", `c=$(hyprctl -j clients 2>/dev/null) || exit 0
+hyprctl -j monitors 2>/dev/null | jq -c --argjson c "$c" 'map({key: .name, value: ([.activeWorkspace.id, (.specialWorkspace.id // 0)] as $ids | any($c[]; .fullscreen >= 2 and (.workspace.id as $w | $ids | index($w) != null)))}) | from_entries'`]
+    stdout: SplitParser {
+      onRead: line => {
+        try {
+          var m = JSON.parse(line)
+          if (JSON.stringify(m) !== JSON.stringify(island.fullscreenOn)) island.fullscreenOn = m
+        } catch (e) {}
+      }
+    }
+  }
+  Timer {
+    id: fullscreenRefresh
+    interval: 60
+    onTriggered: if (!fullscreenProbe.running) fullscreenProbe.running = true; else restart()
+  }
+  // Now and then as well, in case an event was missed.
+  Timer { running: true; repeat: true; interval: 4000; triggeredOnStart: true; onTriggered: fullscreenRefresh.restart() }
+  Connections {
+    target: Hyprland
+    function onRawEvent(event) {
+      var n = event.name
+      if (n === "fullscreen" || n === "workspace" || n === "workspacev2" || n === "focusedmon" || n === "focusedmonv2"
+          || n === "activespecial" || n === "activespecialv2" || n === "openwindow" || n === "closewindow"
+          || n === "movewindow" || n === "movewindowv2" || n === "moveworkspace" || n === "moveworkspacev2"
+          || n === "monitoradded" || n === "monitorremoved" || n === "changefloatingmode")
+        fullscreenRefresh.restart()
+    }
+  }
 
   // ================================================================ IPC
 
@@ -1117,6 +1541,7 @@ Item {
     function stopwatch(): string { island.timer.startStopwatch(); return "ok" }
     function timerStop(): string { island.timer.cancel(); return "ok" }
     function shelfAdd(path: string): string { return island.shelf.addUrls([path]) > 0 ? "ok" : "invalid" }
+    function minisDrop(): string { if (!island.minisLaunched) return "not-ready"; island.startMinis(true); return "ok" }
     function notify(title: string, subtitle: string): string { island.peek("bell", title, subtitle, Theme.fg, 3000); return "ok" }
     function shortcut(index: string): string { island.runShortcut(island.shortcuts[Number(index)]); return "ok" }
     function events(): string {
@@ -1150,7 +1575,7 @@ Item {
   PanelWindow {
     id: glowWindow
     // Not mapped (no second layer surface) unless the glow is in use.
-    visible: island.hyprGlassOn && (island.ambientOn || ambient.visible)
+    visible: !island.captureHidden && island.hyprGlassOn && (island.ambientOn || ambient.visible)
     screen: window.screen
     anchors { top: true }
     implicitWidth: window.implicitWidth
@@ -1221,12 +1646,19 @@ Item {
 
   PanelWindow {
     id: window
+    visible: !island.captureHidden
 
     screen: {
       var want = island.cfg("screen") || (island.focusedMonitor ? island.focusedMonitor.name : "")
       var screens = Quickshell.screens
       for (var i = 0; i < screens.length; i++) if (screens[i].name === want) return screens[i]
       return screens.length ? screens[0] : null
+    }
+    onScreenChanged: {
+      island.barSettled = false
+      island.barStable = 0
+      barProbe.monitor = window.screen ? window.screen.name : ""
+      if (!barProbe.running) barProbe.running = true
     }
     // Centred at the top (no left/right anchor). Tall enough for the biggest
     // page (the agent page with its feed expanded) while open; the surface is
@@ -1292,7 +1724,7 @@ Item {
         id: stage
         width: shape.width
         height: shape.height
-        x: (parent.width - width) / 2 + island.shakeX + leanX
+        x: Math.round((parent.width - width) / 2) + island.shakeX + leanX
         y: Math.round(island.topY + island.bounceY + island.introY)
         opacity: island.fullscreenHidden || island.intro === "hidden" ? 0 : 1
         scale: (island.fullscreenHidden ? 0.6 : 1) * pressScale
@@ -1414,9 +1846,12 @@ Item {
         RectangularShadow {
           anchors.fill: shape
           radius: shape.radius
-          blur: 28
-          spread: 0
-          offset.y: 8
+          // Pulled in under the body and dropped lower: a soft shadow below
+          // the card, not a dark fringe hugging its edge (that fringe made
+          // the outline look fuzzy).
+          blur: 34
+          spread: -8
+          offset.y: 12
           // Under glass a dark shadow would show through: kept light, and
           // below the blur threshold so it is never frosted.
           color: Qt.rgba(0, 0, 0, island.hyprGlassOn ? 0 : Theme.light ? (island.glassOn ? 0.14 : 0.22) : (island.glassOn ? 0.28 : 0.55))
@@ -1434,8 +1869,8 @@ Item {
           x: -padX
           y: -12
           width: shape.width + padX * 2
-          height: shape.height + 80
-          readonly property real padX: Math.max(80, island.compactH * 2 + 40)
+          height: shape.height + 80 + (island.budDown > 0 ? 70 : 0)
+          readonly property real padX: Math.max(80, island.compactH * 2 + 40) + (island.budRight > 0 || island.budLeft > 0 ? 70 : 0)
           // Jelly: the glass stretches and settles on its own while the
           // content stays put.
           readonly property real jw: shape.width * island.jelly
@@ -1447,9 +1882,16 @@ Item {
             var r = shape.radius, h = shape.height / 2, inner = Math.min(h, island.splitGap * 2.2)
             return island.halvesOn ? Qt.vector4d(inner, inner, h, h) : Qt.vector4d(r, r, r, r)
           }
+          // Whole (not split), the second body is free: a start-up drop
+          // takes it (see "mini islands"), as a round box.
+          readonly property var buds: ["right", "left", "down", "up"].filter(d => island.budProgress(d) > 0)
+          // Slots for the drops: the second body, then the bubbles' two.
+          readonly property var budSlots: island.halvesOn ? [""].concat(buds) : buds
           rectB: island.halvesOn ? box(shape.width - (shape.width - island.splitGap) / 2, 0, (shape.width - island.splitGap) / 2, shape.height)
-                                 : Qt.vector4d(0, 0, 0, 0)
+                 : budSlots[0] ? budBox(budSlots[0])
+                 : Qt.vector4d(0, 0, 0, 0)
           radB: {
+            if (!island.halvesOn && budSlots[0]) { var r = island.budRadius(island.budProgress(budSlots[0])); return Qt.vector4d(r, r, r, r) }
             var h = shape.height / 2, inner = Math.min(h, island.splitGap * 2.2)
             return Qt.vector4d(h, h, inner, inner)
           }
@@ -1460,8 +1902,27 @@ Item {
             var r = b.width / 2 * b.bodyScale * Math.min(1, b.opacity * 1.6) / s
             return Qt.vector4d(c.x + padX, c.y + 12, r, 0)
           }
-          bub0: bubbleAt(rightBubble)
-          bub1: bubbleAt(leftBubble)
+          // At start-up a drop buds off each end headed for another screen
+          // (see "mini islands"), past a bubble on that side if there is
+          // one. It takes the free second body; with drops on both sides
+          // (or a split island) a bubble's slot for that moment.
+          // Sideways from an end; down from the middle of the bottom edge; up
+          // from the middle of the top.
+          function budCenter(dir) {
+            var t = island.budProgress(dir), d = island.budDist(t)
+            var p = dir === "right" ? Qt.point(shape.width / 2 + island.budEnd(1) + d, shape.height / 2)
+              : dir === "left" ? Qt.point(shape.width / 2 - island.budEnd(-1) - d, shape.height / 2)
+              : dir === "down" ? Qt.point(shape.width / 2, shape.height + d)
+              : Qt.point(shape.width / 2, -d)
+            return Qt.point(p.x + padX, p.y + 12)
+          }
+          function budAt(dir) { var c = budCenter(dir); return Qt.vector4d(c.x, c.y, island.budRadius(island.budProgress(dir)), 0) }
+          function budBox(dir) {
+            var r = island.budRadius(island.budProgress(dir)), c = budCenter(dir)
+            return Qt.vector4d(c.x - r, c.y - r, r * 2, r * 2)
+          }
+          bub1: budSlots[1] ? budAt(budSlots[1]) : bubbleAt(leftBubble)
+          bub0: budSlots[2] ? budAt(budSlots[2]) : bubbleAt(rightBubble)
           blend: island.mode === "compact" ? 11 : 4
           // Dark glass is smoky; light glass is clear, a thin milky tint.
           // With HyprGlass the compositor draws the glass: only a trace of
@@ -1681,6 +2142,7 @@ Item {
               if (mouseEvent.button === Qt.MiddleButton && island.primary === "music") { music.togglePlaying(); return }
               if (mouseEvent.button === Qt.RightButton) { island.openPage("home", "pointer"); return }
               var target = island.mode === "peek" && island.peekData.target ? island.peekData.target : island.defaultPage()
+              if (target.indexOf("open:") === 0) { Quickshell.execDetached(["xdg-open", target.substring(5)]); island.collapse(); return }
               island.openPage(target, "pointer")
             }
             onWheel: wheel => {
@@ -1804,5 +2266,12 @@ Item {
       Item { id: rightHit; x: rightBubble.x; y: rightBubble.y; width: rightBubble.width; height: rightBubble.height }
       Item { id: leftHit; x: leftBubble.x; y: leftBubble.y; width: leftBubble.width; height: leftBubble.height }
     }
+  }
+
+  // ================================================================ mini islands
+
+  Variants {
+    model: Quickshell.screens
+    delegate: MiniIsland { host: island }
   }
 }

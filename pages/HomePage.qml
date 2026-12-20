@@ -1,157 +1,467 @@
 import QtQuick
+import Quickshell
 import "../components"
 
-// Home: time and battery at a glance, the usage of every agent that is
-// running (rings, like Claude Code's), and the launch shortcuts as a grid.
+// Home: a big clock whose digits roll as the minutes turn, the battery in a
+// racing face with a segmented capsule, the language flag waving and the
+// theme palette, the date in letter-spaced capitals, and the launch
+// shortcuts as a hand of playing cards (ShortcutDeck) with a picker to
+// choose them (ShortcutPicker). Agent usage lives on the agent page.
 Page {
   id: page
 
   property var island
-  implicitHeight: col.implicitHeight + 8
+  implicitHeight: pickerOpen ? Math.max(col.implicitHeight + 8, 420) : col.implicitHeight + 8
 
-  // Usage cards: every installed agent with usage data (running ones first).
-  readonly property var usageAgents: island.usageAgents
+  // The shortcut picker covers the page while open (and the page grows to
+  // hold its list).
+  property bool pickerOpen: false
 
-  component Gauge: Column {
-    id: gauge
-    property real value: 0
-    property string caption: ""
-    property color tone: island.agentColor
-    property int ring: 40
-    spacing: 4
-    Item {
-      width: gauge.ring; height: gauge.ring
-      anchors.horizontalCenter: parent.horizontalCenter
-      ProgressRing {
-        anchors.fill: parent
-        thickness: 4
-        progress: gauge.value
-        color: gauge.tone
-      }
-      Label {
-        anchors.centerIn: parent
-        text: Math.round(gauge.value * 100)
-        font.pixelSize: gauge.ring >= 40 ? 12 : 11
-        strong: true
-        tabular: true
-        horizontalAlignment: Text.AlignHCenter
-      }
+  // The date tracks in (its letters close up) as the page opens.
+  property real dateSpacing: 2
+  NumberAnimation {
+    id: dateIn
+    target: page; property: "dateSpacing"
+    from: Theme.reduceMotion ? 2 : 6; to: 2
+    duration: Theme.ms(700)
+    easing.type: Easing.OutCubic
+  }
+
+  // ---- clock: one rolling slot per character. When a digit changes (the
+  // minute turns) the old one rolls up and out and the new one rises in on
+  // a spring, like an odometer; when the page opens, every digit rolls in,
+  // one after another.
+  TextMetrics {
+    id: digitMetrics
+    font.family: Theme.clockFont
+    font.pixelSize: page.clockSize
+    font.weight: Font.ExtraLight
+    font.variableAxes: ({ "wght": 220 })
+    text: "0"
+  }
+  FontMetrics { id: clockFontMetrics; font: digitMetrics.font }
+  readonly property int clockSize: 170
+  // The digits' ink box: top of a figure to the baseline.
+  readonly property real digitTop: clockFontMetrics.ascent + digitMetrics.tightBoundingRect.y
+  readonly property real digitH: digitMetrics.tightBoundingRect.height
+
+  component Glyph: Text {
+    font: digitMetrics.font
+    color: Theme.fg
+    textFormat: Text.PlainText
+    renderType: Text.QtRendering
+  }
+  component Roll: Item {
+    id: roll
+    property string ch: ""
+    property int order: 0
+    readonly property bool dot: ch === "." || ch === ":"
+    // Proportional figures, as drawn: a slot is as wide as its digit and
+    // eases to the new width when the digit changes.
+    TextMetrics { id: own; font: digitMetrics.font; text: roll.cur }
+    width: Math.ceil(own.advanceWidth)
+    Behavior on width {
+      enabled: !Theme.reduceMotion
+      NumberAnimation { duration: Theme.ms(420); easing.type: Easing.OutCubic }
     }
-    Label {
-      anchors.horizontalCenter: parent.horizontalCenter
-      text: gauge.caption
-      font.pixelSize: 11
-      color: Theme.light ? Theme.secondary : Theme.tertiary   // tertiary is too faint on white
-      horizontalAlignment: Text.AlignHCenter
+    height: Math.ceil(page.digitH) + 2
+    clip: true
+    property string cur: ""
+    property string prev: ""
+    property real p: 1
+    onChChanged: {
+      prev = cur
+      cur = ch
+      if (prev !== "" && prev !== cur && !Theme.reduceMotion) { p = 0; rollAnim.restart() } else p = 1
     }
-    Accessible.role: Accessible.ProgressBar
-    Accessible.name: I18n.t("%1 yüzde %2").arg(caption).arg(Math.round(value * 100))
+    function replay() {
+      if (Theme.reduceMotion || dot) return
+      prev = ""
+      p = 0
+      rollAnim.restart()
+    }
+    // The separator breathes once a second, as on a digital clock.
+    SequentialAnimation on opacity {
+      running: roll.dot && page.shown && !Theme.reduceMotion
+      loops: Animation.Infinite
+      onRunningChanged: if (!running) roll.opacity = 1
+      NumberAnimation { to: 0.3; duration: 500; easing.type: Easing.InOutSine }
+      NumberAnimation { to: 1; duration: 500; easing.type: Easing.InOutSine }
+    }
+    SequentialAnimation {
+      id: rollAnim
+      PauseAnimation { duration: roll.order * 55 }
+      NumberAnimation { target: roll; property: "p"; from: 0; to: 1; duration: Theme.ms(620); easing.type: Easing.OutBack; easing.overshoot: 0.9 }
+    }
+    Glyph {
+      text: roll.prev
+      y: -page.digitTop + 1 - roll.height * roll.p
+      opacity: 1 - roll.p
+    }
+    Glyph {
+      text: roll.cur
+      y: -page.digitTop + 1 + roll.height * (1 - roll.p)
+      opacity: Math.min(1, roll.p * 1.5)
+    }
+  }
+
+  // The battery level shown counts up from zero when the page opens, as a
+  // gauge sweeping to its reading; the segments fill with it.
+  property real shownBattery: island.batteryPercent
+  NumberAnimation {
+    id: batterySweep
+    target: page; property: "shownBattery"
+    from: 0; to: island.batteryPercent
+    duration: Theme.ms(900)
+    easing.type: Easing.OutCubic
+    onStopped: page.shownBattery = Qt.binding(() => island.batteryPercent)
+  }
+  function intro() {
+    for (var i = 0; i < clockRow.children.length; i++) {
+      var c = clockRow.children[i]
+      if (c.replay) c.replay()
+    }
+    if (!Theme.reduceMotion && island.hasBattery) batterySweep.restart()
+    dateIn.restart()
+  }
+  Connections {
+    target: page
+    function onShownChanged() { if (page.shown) page.intro() }
   }
 
   Column {
     id: col
     width: parent.width
-    spacing: 18
+    spacing: 8
 
-    // ---- glance row
+    // ---- glance: the big clock on the left; on the right the battery
+    // (level in a racing face, a segmented capsule), and under it the
+    // language flag and the theme palette.
     Item {
+      id: glance
       width: parent.width
-      height: 60
+      height: leftCol.height
 
+      // The clock, and the date right under it.
       Column {
-        anchors.left: parent.left
-        anchors.leftMargin: 4
-        anchors.verticalCenter: parent.verticalCenter
+        id: leftCol
         spacing: 2
-        Label {
-          // Only the time (the date is the line below); 12 or 24 hours as in
-          // the clockFormat setting, whose date part would not fit at 34 px.
+        Row {
+          id: clockRow
+          x: 2
           readonly property bool twelve: /h/.test(String(island.cfg("clockFormat"))) && !/H/.test(String(island.cfg("clockFormat")))
-          text: Qt.locale(island.localeName).toString(new Date(island.nowMs), twelve ? "h:mm AP" : "HH:mm")
-          font.pixelSize: 34
-          font.weight: Font.Bold
-          tabular: true
+          readonly property string text: Qt.locale(island.localeName).toString(new Date(island.nowMs), twelve ? "h.mm" : "HH.mm")
+          Repeater {
+            model: clockRow.text.length
+            delegate: Roll {
+              required property int index
+              ch: clockRow.text.charAt(index)
+              order: index
+            }
+          }
+          Accessible.role: Accessible.StaticText
+          Accessible.name: clockRow.text
         }
-        Label {
-          text: Qt.locale(island.localeName).toString(new Date(island.nowMs), I18n.t("dddd, d MMMM"))
-          font.pixelSize: 13
-          color: Theme.secondary
+        Item {
+          id: dateLine
+          width: glance.width - editButton.width - 12
+          height: 24
+          Text {
+            id: dateText
+            x: 6
+            anchors.verticalCenter: parent.verticalCenter
+            readonly property string raw: Qt.locale(island.localeName).toString(new Date(island.nowMs), I18n.t("dddd, d MMMM"))
+            // Turkish capitals keep their dots (i → İ).
+            text: (I18n.lang === "tr" ? raw.split("i").join("İ") : raw).toUpperCase()
+            textFormat: Text.PlainText
+            font.family: Theme.font
+            font.pixelSize: 13
+            font.weight: Font.Medium
+            font.letterSpacing: page.dateSpacing
+            renderType: Text.NativeRendering
+            color: Theme.ink(Theme.light ? 0.82 : 0.86)
+          }
         }
       }
-
-      Row {
+      Column {
+        id: side
         anchors.right: parent.right
-        anchors.verticalCenter: parent.verticalCenter
-        spacing: 16
-        Gauge {
+        anchors.top: parent.top
+        anchors.topMargin: 0
+        // Battery, flag and palette fit beside the figures, above Edit.
+        spacing: 4
+
+        Row {
+          id: batteryRow
           visible: island.hasBattery
-          value: island.batteryPercent / 100
-          caption: I18n.t("Pil")
-          tone: island.batteryPercent <= 15 ? Theme.red : Theme.green
-        }
-        Grid {
-          anchors.verticalCenter: parent.verticalCenter
-          columns: 2
-          spacing: 6
-          // Theme: Normal or Liquid Glass; click for the list.
+          spacing: 10
+          readonly property int pct: Math.round(page.shownBattery)
+          readonly property bool low: island.batteryPercent <= 15 && !island.batteryCharging
+          // The figure stays in ink; the bars carry the state: green while
+          // charging, red when low.
+          readonly property color barTone: low ? Theme.red : island.batteryCharging ? Theme.green : Theme.fg
+
+          // The level in a racing face, the sign small beside it (Turkish
+          // writes it first: %95).
+          Row {
+            id: pctRow
+            anchors.verticalCenter: parent.verticalCenter
+            layoutDirection: I18n.lang === "tr" ? Qt.LeftToRight : Qt.RightToLeft
+            spacing: 1
+            Text {
+              anchors.baseline: pctNum.baseline
+              anchors.baselineOffset: -9
+              text: "%"
+              textFormat: Text.PlainText
+              font.family: Theme.raceFont
+              font.pixelSize: 17
+              color: batteryRow.low ? Theme.red : Theme.secondary
+            }
+            Text {
+              id: pctNum
+              text: batteryRow.pct
+              textFormat: Text.PlainText
+              font.family: Theme.raceFont
+              font.pixelSize: 30
+              color: batteryRow.low ? Theme.red : Theme.fg
+              Behavior on color { ColorAnimation { duration: Theme.ms(300) } }
+            }
+          }
+
+          // The capsule: three slanted bars filling left to right.
           Rectangle {
-            id: themeButton
-            width: 28; height: 28
-            radius: 14
-            color: themeMouse.containsMouse || page.themeOpen ? Theme.fillHover : Theme.fill
-            GlassSheen { takeFill: true; fill: page.themeOpen ? Theme.fillHover : Theme.fill; lit: themeMouse.containsMouse; pressed: themeMouse.pressed }
-            Icon {
+            id: capsule
+            anchors.verticalCenter: parent.verticalCenter
+            width: 66; height: 30
+            radius: height / 2
+            color: Theme.ink(Theme.light ? 0.04 : 0.05)
+            border.width: 1.5
+            border.color: Theme.ink(Theme.light ? 0.45 : 0.5)
+            readonly property real level: Math.max(0, Math.min(1, page.shownBattery / 100))
+            Row {
               anchors.centerIn: parent
-              name: island.glassOn ? "droplet" : island.lightMode ? "sun" : "moon"
-              size: 15
-              color: Theme.fg
+              spacing: 4
+              Repeater {
+                model: 3
+                delegate: Item {
+                  id: seg
+                  required property int index
+                  width: 12; height: 18
+                  readonly property real fill: Math.max(0, Math.min(1, capsule.level * 3 - index))
+                  // Leaned forward, like the bars of a racing gauge (sheared
+                  // about their middle, so the row stays centred).
+                  transform: Matrix4x4 { matrix: Qt.matrix4x4(1, -0.3, 0, 2.7, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1) }
+                  Rectangle {
+                    anchors.fill: parent
+                    radius: 2
+                    color: Theme.ink(Theme.light ? 0.10 : 0.13)
+                  }
+                  Rectangle {
+                    width: parent.width
+                    height: parent.height * seg.fill
+                    anchors.bottom: parent.bottom
+                    radius: 2
+                    color: batteryRow.barTone
+                    Behavior on color { ColorAnimation { duration: Theme.ms(300) } }
+                  }
+                  // Charging: a light runs through the bars, one after another.
+                  Rectangle {
+                    id: runner
+                    anchors.fill: parent
+                    radius: 2
+                    color: "#ffffff"
+                    opacity: 0
+                    SequentialAnimation {
+                      running: island.batteryCharging && page.shown && !Theme.reduceMotion
+                      loops: Animation.Infinite
+                      onRunningChanged: if (!running) runner.opacity = 0
+                      PauseAnimation { duration: seg.index * 200 }
+                      NumberAnimation { target: runner; property: "opacity"; to: 0.5; duration: 240; easing.type: Easing.OutQuad }
+                      NumberAnimation { target: runner; property: "opacity"; to: 0; duration: 480; easing.type: Easing.InQuad }
+                      PauseAnimation { duration: (2 - seg.index) * 200 + 600 }
+                    }
+                  }
+                  // Low: the last bar blinks.
+                  SequentialAnimation on opacity {
+                    running: batteryRow.low && seg.index === 0 && page.shown && !Theme.reduceMotion
+                    loops: Animation.Infinite
+                    onRunningChanged: if (!running) seg.opacity = 1
+                    NumberAnimation { to: 0.3; duration: 600; easing.type: Easing.InOutSine }
+                    NumberAnimation { to: 1; duration: 600; easing.type: Easing.InOutSine }
+                  }
+                }
+              }
+            }
+          }
+          Accessible.role: Accessible.ProgressBar
+          Accessible.name: I18n.t("Pil") + " " + Math.round(island.batteryPercent) + "%"
+        }
+
+        // Flag and palette, one above the other, centred under the capsule.
+        Item {
+          width: batteryRow.visible ? batteryRow.width : buttons.width
+          height: buttons.height
+
+          // Under the battery figure: which screen the island lives on (the
+          // others get a mini island). Only with more than one screen.
+          Rectangle {
+            id: screenButton
+            visible: page.multiScreen
+            readonly property real anchorRight: batteryRow.visible ? pctRow.x + pctRow.width : -8
+            x: Math.round(anchorRight - width)
+            y: 3
+            width: screenRow.implicitWidth + 16
+            height: 24
+            radius: height / 2
+            color: screenMouse.pressed ? Theme.fillPressed : screenMouse.containsMouse || page.screenOpen ? Theme.fill : "transparent"
+            border.width: 1.25
+            border.color: Theme.ink(screenMouse.containsMouse || page.screenOpen ? 0.5 : 0.3)
+            Behavior on color { ColorAnimation { duration: Theme.ms(120) } }
+            Behavior on border.color { ColorAnimation { duration: Theme.ms(120) } }
+            scale: screenMouse.pressed ? 0.94 : 1
+            Behavior on scale {
+              enabled: !Theme.reduceMotion
+              SpringAnimation { spring: Theme.snapSpring; damping: Theme.snapDamping; epsilon: 0.002 }
+            }
+            Row {
+              id: screenRow
+              anchors.centerIn: parent
+              spacing: 5
+              Icon {
+                anchors.verticalCenter: parent.verticalCenter
+                name: page.pinnedScreen ? "monitor" : "sparkles"
+                size: 13
+                color: Theme.fg
+              }
+              Label {
+                anchors.verticalCenter: parent.verticalCenter
+                text: page.pinnedScreen ? page.screenShort(page.pinnedScreen) : I18n.t("Oto")
+                font.pixelSize: 11
+                strong: true
+              }
             }
             MouseArea {
-              id: themeMouse
+              id: screenMouse
               anchors.fill: parent
               hoverEnabled: true
               cursorShape: Qt.PointingHandCursor
-              onClicked: { page.langOpen = false; page.themeOpen = !page.themeOpen }
+              onClicked: { page.langOpen = false; page.themeOpen = false; page.screenOpen = !page.screenOpen }
             }
             Accessible.role: Accessible.ComboBox
-            Accessible.name: I18n.t("Tema") + ": " + (island.lightMode ? I18n.tc("Açık|appearance") : I18n.t("Koyu")) + (island.glassOn ? ", Liquid Glass" : "")
-            Accessible.onPressAction: page.themeOpen = !page.themeOpen
+            Accessible.name: I18n.t("Ana ada ekranı") + ": " + (page.pinnedScreen ? page.screenLabel(page.pinnedScreen) : I18n.t("Otomatik"))
+            Accessible.onPressAction: page.screenOpen = !page.screenOpen
           }
-          // Language: the current flag; click for the list.
-          Rectangle {
-            id: langButton
-            width: 28; height: 28
-            radius: 14
-            color: langMouse.containsMouse || page.langOpen ? Theme.fillHover : Theme.fill
-            GlassSheen { takeFill: true; fill: page.langOpen ? Theme.fillHover : Theme.fill; lit: langMouse.containsMouse; pressed: langMouse.pressed }
-            Flag {
-              anchors.centerIn: parent
-              code: I18n.lang
-              size: 18
+
+          Column {
+            id: buttons
+            // The capsule is the row's last item: its centre is half its
+            // width in from the right.
+            x: batteryRow.visible ? Math.round(parent.width - capsule.width / 2 - width / 2) : 0
+            spacing: 2
+
+            Item {
+              id: langButton
+              width: waving.width; height: waving.height
+              anchors.horizontalCenter: parent.horizontalCenter
+              scale: langMouse.pressed ? 0.92 : langMouse.containsMouse ? 1.08 : 1
+              Behavior on scale {
+                enabled: !Theme.reduceMotion
+                SpringAnimation { spring: Theme.snapSpring; damping: Theme.snapDamping; epsilon: 0.002 }
+              }
+              WavingFlag {
+                id: waving
+                code: I18n.lang
+                flagWidth: 33
+                running: page.shown
+                gust: langMouse.containsMouse ? 1 : 0
+              }
+              MouseArea {
+                id: langMouse
+                anchors.fill: parent
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: { page.themeOpen = false; page.screenOpen = false; page.langOpen = !page.langOpen }
+              }
+              Accessible.role: Accessible.ComboBox
+              Accessible.name: I18n.t("Dil") + ": " + (I18n.languages.find(l => l.code === I18n.lang) || {}).name
+              Accessible.onPressAction: page.langOpen = !page.langOpen
             }
-            MouseArea {
-              id: langMouse
-              anchors.fill: parent
-              hoverEnabled: true
-              cursorShape: Qt.PointingHandCursor
-              onClicked: { page.themeOpen = false; page.langOpen = !page.langOpen }
+
+            Item {
+              id: themeButton
+              width: 28; height: 28
+              anchors.horizontalCenter: parent.horizontalCenter
+              Rectangle {
+                anchors.fill: parent
+                radius: width / 2
+                color: themeMouse.containsMouse || page.themeOpen ? Theme.fill : "transparent"
+                Behavior on color { ColorAnimation { duration: Theme.ms(120) } }
+              }
+              Icon {
+                anchors.centerIn: parent
+                name: "palette-classic"
+                size: 22
+                color: Theme.fg
+                rotation: themeMouse.containsMouse || page.themeOpen ? -18 : 0
+                Behavior on rotation {
+                  enabled: !Theme.reduceMotion
+                  SpringAnimation { spring: 4; damping: 0.35; epsilon: 0.1 }
+                }
+                scale: themeMouse.pressed ? 0.9 : 1
+                Behavior on scale {
+                  enabled: !Theme.reduceMotion
+                  SpringAnimation { spring: Theme.snapSpring; damping: Theme.snapDamping; epsilon: 0.002 }
+                }
+              }
+              MouseArea {
+                id: themeMouse
+                anchors.fill: parent
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: { page.langOpen = false; page.screenOpen = false; page.themeOpen = !page.themeOpen }
+              }
+              Accessible.role: Accessible.ComboBox
+              Accessible.name: I18n.t("Tema") + ": " + (island.lightMode ? I18n.tc("Açık|appearance") : I18n.t("Koyu")) + (island.glassOn ? ", Liquid Glass" : "")
+              Accessible.onPressAction: page.themeOpen = !page.themeOpen
             }
-            Accessible.role: Accessible.ComboBox
-            Accessible.name: I18n.t("Dil") + ": " + (I18n.languages.find(l => l.code === I18n.lang) || {}).name
-            Accessible.onPressAction: page.langOpen = !page.langOpen
-          }
-          // Refresh: click restarts the Omarchy shell (bar and island reload,
-          // the island drops back in); right-click only clears a stuck island.
-          IslandButton {
-            size: 28
-            iconSize: 15
-            icon: "restart"
-            accessibleName: I18n.t("Omarchy kabuğunu yeniden başlat")
-            hint: I18n.t("Sağ tık: yalnızca adayı yenile")
-            onClicked: island.restartShell()
-            onRightClicked: island.resetIsland()
           }
         }
+      }
+      // Edit: on the date line, under the palette.
+      Rectangle {
+        id: editButton
+        anchors.right: parent.right
+        y: leftCol.y + dateLine.y + Math.round((dateLine.height - height) / 2)
+        width: editLabel.implicitWidth + 30
+        height: 30
+        radius: height / 2
+        color: editMouse.pressed ? Theme.fillPressed : editMouse.containsMouse ? Theme.fill : "transparent"
+        border.width: 1.5
+        border.color: Theme.ink(editMouse.containsMouse ? 0.55 : 0.35)
+        Behavior on color { ColorAnimation { duration: Theme.ms(120) } }
+        Behavior on border.color { ColorAnimation { duration: Theme.ms(120) } }
+        scale: editMouse.pressed ? 0.95 : 1
+        Behavior on scale {
+          enabled: !Theme.reduceMotion
+          SpringAnimation { spring: Theme.snapSpring; damping: Theme.snapDamping; epsilon: 0.002 }
+        }
+        Label {
+          id: editLabel
+          anchors.centerIn: parent
+          text: I18n.t("Düzenle")
+          font.pixelSize: 13
+          strong: true
+        }
+        MouseArea {
+          id: editMouse
+          anchors.fill: parent
+          hoverEnabled: true
+          cursorShape: Qt.PointingHandCursor
+          onClicked: page.pickerOpen = true
+        }
+        Accessible.role: Accessible.Button
+        Accessible.name: I18n.t("Kısayolları düzenle")
+        Accessible.onPressAction: page.pickerOpen = true
       }
     }
 
@@ -257,175 +567,81 @@ GlassSheen {}
       }
     }
 
-    // ---- usage: one card per installed agent that reports usage (running
-    // ones first), its mark and two rings: the 5-hour and the weekly limit.
-    Flow {
-      id: usageFlow
+    // ---- shortcuts: a hand of cards (pages/ShortcutDeck.qml); wheel or
+    // drag turns it, Edit opens the picker.
+    ShortcutDeck {
+      id: deck
       width: parent.width
-      spacing: 10
-      readonly property var candidate: page.usageAgents.filter(id => {
-        var u = island.agents.usageOf(id)
-        return u.session >= 0 || u.weekly >= 0
-      })
-      // Only replaced when the set of cards changes, so the delegates (and logos)
-      // are not rebuilt on every usage update.
-      property var shown: []
-      onCandidateChanged: if (candidate.join("|") !== shown.join("|")) shown = candidate
-      Component.onCompleted: shown = candidate
-      visible: shown.length > 0
-      Repeater {
-        model: usageFlow.shown
-        delegate: Rectangle {
-          id: card
-          required property string modelData
-          readonly property var u: island.agents.usageOf(modelData)
-          readonly property color tint: island.profile(modelData).color
-          width: cardRow.implicitWidth + 24
-          height: 74
-          radius: 20
-          color: Theme.fill
-GlassSheen {}
-          Row {
-            id: cardRow
-            anchors.centerIn: parent
-            spacing: 11
-            Icon {
-              anchors.verticalCenter: parent.verticalCenter
-              source: island.logoFor(card.modelData)
-              name: source ? "" : "sparkles"
-              color: card.tint
-              size: 22
-            }
-            Gauge {
-              visible: card.u.session >= 0
-              ring: 36
-              value: Math.max(0, card.u.session)
-              caption: I18n.t("5 sa")
-              tone: value >= 0.9 ? Theme.red : value >= 0.7 ? Theme.orange : card.tint
-            }
-            Gauge {
-              visible: card.u.weekly >= 0
-              ring: 36
-              value: Math.max(0, card.u.weekly)
-              caption: I18n.t("Hafta")
-              tone: value >= 0.9 ? Theme.red : value >= 0.7 ? Theme.orange : card.tint
-            }
-          }
-          MouseArea {
-            anchors.fill: parent
-            cursorShape: Qt.PointingHandCursor
-            onClicked: island.showAgent(card.modelData)
-          }
-          Accessible.role: Accessible.Button
-          Accessible.name: island.profile(modelData).product + ", " + I18n.t("5 sa") + " " + Math.round(Math.max(0, u.session) * 100) + "%, "
-            + I18n.t("Hafta") + " " + Math.round(Math.max(0, u.weekly) * 100) + "%"
-        }
-      }
+      height: implicitHeight
+      island: page.island
+      shown: page.shown
     }
-
-    // ---- shortcuts: a grid of tiles (icon and name side by side), three
-    // per row, so marks have room and the page stays short.
-    Grid {
-      id: grid
-      width: parent.width
-      columns: 3
-      columnSpacing: 8
-      rowSpacing: 8
-      readonly property real cell: (width - columnSpacing * (columns - 1)) / columns
-
-      Repeater {
-        model: island.shortcuts
-        delegate: Rectangle {
-          id: tile
-          required property var modelData
-          width: grid.cell
-          height: 46
-          radius: 16
-          color: tileMouse.pressed ? Theme.fillPressed : tileMouse.containsMouse ? Theme.fillHover : Theme.fill
-          GlassSheen { takeFill: true; lit: tileMouse.containsMouse }
-          scale: tileMouse.pressed ? 0.96 : 1
-          Behavior on color { ColorAnimation { duration: Theme.ms(120) } }
-          Behavior on scale {
-            enabled: !Theme.reduceMotion
-            SpringAnimation { spring: Theme.snapSpring; damping: Theme.snapDamping; epsilon: 0.002 }
-          }
-          Icon {
-            id: tileIcon
-            x: 14
-            anchors.verticalCenter: parent.verticalCenter
-            size: 22
-            name: tile.modelData.image ? "" : (tile.modelData.icon || "arrow-up-right")
-            source: tile.modelData.image || ""
-            color: Theme.fg
-          }
-          Label {
-            anchors.left: tileIcon.right
-            anchors.leftMargin: 10
-            anchors.right: parent.right
-            anchors.rightMargin: 10
-            anchors.verticalCenter: parent.verticalCenter
-            text: tile.modelData.label || ""
-            font.pixelSize: 13
-          }
-          MouseArea {
-            id: tileMouse
-            anchors.fill: parent
-            hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
-            onClicked: island.runShortcut(tile.modelData)
-          }
-          Accessible.role: Accessible.Button
-          Accessible.name: modelData.label || I18n.t("Kısayol")
-          Accessible.onPressAction: island.runShortcut(modelData)
-        }
-      }
-    }
-
   }
 
   // The click-away overlays sit above the theme / language buttons. A click that
-  // lands on the other button switches popups in one click.
+  // lands on the other button switches popovers in one click.
   function overButton(item, mouse, overlay) {
     var p = overlay.mapToItem(item, mouse.x, mouse.y)
     return p.x >= 0 && p.y >= 0 && p.x <= item.width && p.y <= item.height
   }
+  // A popover sits left of the button column, its arrow on the button.
+  function buttonCenterY(item) { void page.langOpen; void page.themeOpen; void page.screenOpen; return item.mapToItem(page, 0, item.height / 2).y }
+  function popoverRight() { void page.langOpen; void page.themeOpen; void page.screenOpen; return side.mapToItem(page, 0, 0).x - 12 }
 
-  // ---- language list
   property bool langOpen: false
-  onShownChanged: if (!shown) { langOpen = false; themeOpen = false }
+  property bool themeOpen: false
+  property bool screenOpen: false
+  onShownChanged: if (!shown) { langOpen = false; themeOpen = false; screenOpen = false; pickerOpen = false }
+
+  // ---- screens: where the island lives ("screen" in the config; empty:
+  // it follows the pointer)
+  readonly property bool multiScreen: Quickshell.screens.length > 1
+  readonly property var pinnedScreen: {
+    var want = String(island.cfg("screen") || ""), all = Quickshell.screens
+    if (want === "") return null
+    for (var i = 0; i < all.length; i++) if (all[i].name === want) return all[i]
+    return null
+  }
+  function builtIn(s) { return /^(eDP|LVDS|DSI)/i.test(s.name) }
+  function screenShort(s) { return builtIn(s) ? I18n.t("Dahili") : s.name.split("-")[0] }
+  function screenLabel(s) { return builtIn(s) ? I18n.t("Dahili ekran") : (s.model && String(s.model) !== "" ? String(s.model) : s.name) }
+  readonly property var screenChoices: {
+    var out = [{ name: "", title: I18n.t("Otomatik"), sub: I18n.t("İmleçle birlikte gezer"), icon: "sparkles" }]
+    var all = Quickshell.screens
+    for (var i = 0; i < all.length; i++)
+      out.push({ name: all[i].name, title: screenLabel(all[i]), sub: Math.round(all[i].width) + "×" + Math.round(all[i].height) + " · " + all[i].name, icon: "monitor" })
+    return out
+  }
 
   MouseArea {
+    id: away
     anchors.fill: parent
-    visible: page.langOpen
+    visible: page.langOpen || page.themeOpen || page.screenOpen
     z: 9
-    id: langAway
-    onClicked: mouse => { page.langOpen = false; if (page.overButton(themeButton, mouse, langAway)) page.themeOpen = true }
-  }
-  Rectangle {
-    z: 10
-    anchors.right: parent.right
-    y: Math.max(0, Math.min(64, page.height - height))   // never clipped on a short page
-    width: 176
-    height: langList.implicitHeight + 12
-    radius: 16
-    color: Theme.popup
-    GlassSheen {}
-    border.width: 1
-    border.color: Theme.edge
-    opacity: page.langOpen ? 1 : 0
-    visible: opacity > 0.01
-    scale: page.langOpen ? 1 : 0.94
-    transformOrigin: Item.TopRight
-    Behavior on opacity { NumberAnimation { duration: Theme.ms(140) } }
-    Behavior on scale {
-      enabled: !Theme.reduceMotion
-      SpringAnimation { spring: 5; damping: 0.45; epsilon: 0.005 }
+    onClicked: mouse => {
+      var toTheme = !page.themeOpen && page.overButton(themeButton, mouse, away)
+      var toLang = !page.langOpen && page.overButton(langButton, mouse, away)
+      var toScreen = !page.screenOpen && screenButton.visible && page.overButton(screenButton, mouse, away)
+      page.langOpen = toLang
+      page.themeOpen = toTheme
+      page.screenOpen = toScreen
     }
+    onWheel: wheel => wheel.accepted = true
+  }
+
+  // ---- language
+  Popover {
+    id: langPop
+    z: 10
+    open: page.langOpen
+    title: I18n.t("Dil")
+    readonly property real at: page.buttonCenterY(langButton)
+    x: page.popoverRight() - width
+    y: Math.max(0, Math.min(page.height - height, at - 30))
+    arrowY: at - y
 
     Column {
-      id: langList
-      x: 6; y: 6
-      width: parent.width - 12
+      width: parent.width
       spacing: 2
       Repeater {
         model: I18n.languages
@@ -434,33 +650,42 @@ GlassSheen {}
           required property var modelData
           readonly property bool current: modelData.code === I18n.lang
           width: parent.width
-          height: 36
-          radius: 11
-          color: rowMouse.containsMouse && !Theme.glass ? Theme.fillHover : current ? Theme.fill : "transparent"
-          GlassSheen { strength: 0.8; visible: Theme.glass && parent.current; takeFill: true; lit: rowMouse.containsMouse; pressed: rowMouse.pressed }
+          height: 40
+          radius: 12
+          color: rowMouse.pressed ? Theme.fillPressed : rowMouse.containsMouse ? Theme.fillHover : current ? Theme.fill : "transparent"
+          Behavior on color { ColorAnimation { duration: Theme.ms(110) } }
           Flag {
             id: rowFlag
             x: 10
             anchors.verticalCenter: parent.verticalCenter
             code: langRow.modelData.code
-            size: 20
+            size: 22
           }
           Label {
             anchors.left: rowFlag.right
-            anchors.leftMargin: 10
+            anchors.leftMargin: 12
+            anchors.right: rowCheck.left
+            anchors.rightMargin: 8
             anchors.verticalCenter: parent.verticalCenter
             text: langRow.modelData.name
             font.pixelSize: 13
             strong: langRow.current
           }
           Icon {
+            id: rowCheck
             anchors.right: parent.right
-            anchors.rightMargin: 10
+            anchors.rightMargin: 12
             anchors.verticalCenter: parent.verticalCenter
-            visible: langRow.current
             name: "check"
             size: 15
             color: Theme.blue
+            opacity: langRow.current ? 1 : 0
+            scale: langRow.current ? 1 : 0.5
+            Behavior on opacity { NumberAnimation { duration: Theme.ms(140) } }
+            Behavior on scale {
+              enabled: !Theme.reduceMotion
+              SpringAnimation { spring: Theme.snapSpring; damping: Theme.snapDamping; epsilon: 0.002 }
+            }
           }
           MouseArea {
             id: rowMouse
@@ -469,106 +694,212 @@ GlassSheen {}
             cursorShape: Qt.PointingHandCursor
             onClicked: { island.setConfig("language", langRow.modelData.code); page.langOpen = false }
           }
-          Accessible.role: Accessible.ListItem
+          Accessible.role: Accessible.RadioButton
           Accessible.name: langRow.modelData.name
+          Accessible.checked: langRow.current
         }
       }
     }
   }
 
-  // ---- theme list
-  property bool themeOpen: false
-  MouseArea {
-    anchors.fill: parent
-    visible: page.themeOpen
-    z: 9
-    id: themeAway
-    onClicked: mouse => { page.themeOpen = false; if (page.overButton(langButton, mouse, themeAway)) page.langOpen = true }
-  }
-  Rectangle {
+  // ---- the island's screen
+  Popover {
+    id: screenPop
     z: 10
-    anchors.right: parent.right
-    y: Math.max(0, Math.min(64, page.height - height))
-    width: 196
-    height: themeList.implicitHeight + 12
-    radius: 16
-    color: Theme.popup
-    GlassSheen {}
-    border.width: 1
-    border.color: Theme.edge
-    opacity: page.themeOpen ? 1 : 0
-    visible: opacity > 0.01
-    scale: page.themeOpen ? 1 : 0.94
-    transformOrigin: Item.TopRight
-    Behavior on opacity { NumberAnimation { duration: Theme.ms(140) } }
-    Behavior on scale {
-      enabled: !Theme.reduceMotion
-      SpringAnimation { spring: 5; damping: 0.45; epsilon: 0.005 }
-    }
+    open: page.screenOpen
+    width: 250
+    title: I18n.t("Ana ada ekranı")
+    readonly property real at: page.buttonCenterY(screenButton)
+    x: page.popoverRight() - width
+    y: Math.max(0, Math.min(page.height - height, at - 30))
+    arrowY: at - y
+
     Column {
-      id: themeList
-      x: 6; y: 6
-      width: parent.width - 12
+      width: parent.width
       spacing: 2
-      // Appearance: dark or light.
       Repeater {
-        model: [
-          { mode: "dark", name: I18n.t("Koyu"), icon: "moon" },
-          { mode: "light", name: I18n.tc("Açık|appearance"), icon: "sun" }
-        ]
+        model: page.screenChoices
         delegate: Rectangle {
-          id: modeRow
+          id: screenRowItem
           required property var modelData
-          readonly property bool current: (modelData.mode === "light") === island.lightMode
+          required property int index
+          readonly property bool current: (page.pinnedScreen ? page.pinnedScreen.name : "") === modelData.name
+          // The screen the island is on right now (with Automatic, the
+          // one under the pointer).
+          readonly property bool here: modelData.name !== "" && island.screenName === modelData.name
           width: parent.width
-          height: 36
-          radius: 11
-          color: modeMouse.containsMouse && !Theme.glass ? Theme.fillHover : current ? Theme.fill : "transparent"
-          GlassSheen { strength: 0.8; visible: Theme.glass && parent.current; takeFill: true; lit: modeMouse.containsMouse; pressed: modeMouse.pressed }
-          Icon {
-            id: modeIcon
-            x: 10
+          height: 46
+          radius: 12
+          color: rowArea.pressed ? Theme.fillPressed : rowArea.containsMouse ? Theme.fillHover : current ? Theme.fill : "transparent"
+          Behavior on color { ColorAnimation { duration: Theme.ms(110) } }
+          Rectangle {
+            id: rowIcon
+            x: 8
             anchors.verticalCenter: parent.verticalCenter
-            name: modeRow.modelData.icon
-            size: 18
-            color: Theme.fg
+            width: 30; height: 30; radius: 9
+            color: Theme.ink(Theme.light ? 0.07 : 0.1)
+            Icon {
+              anchors.centerIn: parent
+              name: screenRowItem.modelData.icon
+              size: 17
+              color: screenRowItem.current ? Theme.blue : Theme.fg
+            }
+            // A dot on the screen the island is on now.
+            Rectangle {
+              visible: screenRowItem.here
+              anchors.right: parent.right
+              anchors.top: parent.top
+              anchors.margins: -2
+              width: 9; height: 9; radius: 4.5
+              color: Theme.green
+              border.width: 1.5
+              border.color: Qt.tint(Theme.bg, Theme.fill)
+            }
           }
-          Label {
-            anchors.left: modeIcon.right
+          Column {
+            anchors.left: rowIcon.right
             anchors.leftMargin: 10
+            anchors.right: rowCheck.left
+            anchors.rightMargin: 6
             anchors.verticalCenter: parent.verticalCenter
-            text: modeRow.modelData.name
-            font.pixelSize: 13
-            strong: modeRow.current
+            spacing: 1
+            Label {
+              width: parent.width
+              text: screenRowItem.modelData.title
+              font.pixelSize: 13
+              strong: screenRowItem.current
+            }
+            Label {
+              width: parent.width
+              text: screenRowItem.modelData.sub
+              font.pixelSize: 10
+              color: Theme.secondary
+            }
           }
           Icon {
+            id: rowCheck
             anchors.right: parent.right
-            anchors.rightMargin: 10
+            anchors.rightMargin: 12
             anchors.verticalCenter: parent.verticalCenter
-            visible: modeRow.current
             name: "check"
             size: 15
             color: Theme.blue
+            opacity: screenRowItem.current ? 1 : 0
+            scale: screenRowItem.current ? 1 : 0.5
+            Behavior on opacity { NumberAnimation { duration: Theme.ms(140) } }
+            Behavior on scale {
+              enabled: !Theme.reduceMotion
+              SpringAnimation { spring: Theme.snapSpring; damping: Theme.snapDamping; epsilon: 0.002 }
+            }
           }
           MouseArea {
-            id: modeMouse
+            id: rowArea
             anchors.fill: parent
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
-            onClicked: island.setConfig("appearance", modeRow.modelData.mode)
+            onClicked: { island.setConfig("screen", screenRowItem.modelData.name); page.screenOpen = false }
           }
           Accessible.role: Accessible.RadioButton
-          Accessible.name: modeRow.modelData.name
-          Accessible.checked: modeRow.current
+          Accessible.name: screenRowItem.modelData.title
+          Accessible.checked: screenRowItem.current
         }
       }
-      Rectangle { width: parent.width - 16; x: 8; height: 1; color: Theme.hairline }
+    }
+  }
+
+  // ---- appearance
+  Popover {
+    id: themePop
+    z: 10
+    open: page.themeOpen
+    title: I18n.t("Görünüm")
+    readonly property real at: page.buttonCenterY(themeButton)
+    x: page.popoverRight() - width
+    y: Math.max(0, Math.min(page.height - height, at - 30))
+    arrowY: at - y
+
+    Column {
+      width: parent.width
+      spacing: 10
+
+      // Dark and light as two little previews of the island, side by side.
+      Row {
+        x: 4
+        spacing: 8
+        Repeater {
+          model: [
+            { mode: "dark", name: I18n.t("Koyu") },
+            { mode: "light", name: I18n.tc("Açık|appearance") }
+          ]
+          delegate: Item {
+            id: tile
+            required property var modelData
+            readonly property bool light: modelData.mode === "light"
+            readonly property bool current: light === island.lightMode
+            width: (themePop.width - 16 - 8 - 8) / 2
+            height: preview.height + 26
+            scale: tileMouse.pressed ? 0.96 : 1
+            Behavior on scale {
+              enabled: !Theme.reduceMotion
+              SpringAnimation { spring: Theme.snapSpring; damping: Theme.snapDamping; epsilon: 0.002 }
+            }
+            Rectangle {
+              id: preview
+              width: parent.width
+              height: 58
+              radius: 14
+              color: tile.light ? "#f2f2f7" : "#1c1c1e"
+              border.width: tile.current ? 2 : 1
+              border.color: tile.current ? Theme.blue : Theme.edge
+              Behavior on border.color { ColorAnimation { duration: Theme.ms(140) } }
+              // A tiny open island: its pill and two lines of content.
+              Rectangle {
+                anchors.centerIn: parent
+                width: parent.width - 22
+                height: parent.height - 18
+                radius: 10
+                color: tile.light ? "#ffffff" : "#000000"
+                border.width: 1
+                border.color: tile.light ? Qt.rgba(0, 0, 0, 0.08) : Qt.rgba(1, 1, 1, 0.12)
+                Column {
+                  anchors.verticalCenter: parent.verticalCenter
+                  x: 8
+                  spacing: 5
+                  Rectangle { width: 30; height: 5; radius: 2.5; color: tile.light ? "#1d1d1f" : "#ffffff" }
+                  Rectangle { width: 46; height: 4; radius: 2; color: tile.light ? Qt.rgba(0, 0, 0, 0.25) : Qt.rgba(1, 1, 1, 0.3) }
+                }
+              }
+            }
+            Label {
+              anchors.horizontalCenter: parent.horizontalCenter
+              anchors.bottom: parent.bottom
+              text: tile.modelData.name
+              font.pixelSize: 12
+              strong: tile.current
+              color: tile.current ? Theme.fg : Theme.secondary
+            }
+            MouseArea {
+              id: tileMouse
+              anchors.fill: parent
+              cursorShape: Qt.PointingHandCursor
+              onClicked: island.setConfig("appearance", tile.modelData.mode)
+            }
+            Accessible.role: Accessible.RadioButton
+            Accessible.name: tile.modelData.name
+            Accessible.checked: tile.current
+          }
+        }
+      }
+
+      Rectangle { x: 8; width: parent.width - 16; height: 1; color: Theme.hairline }
+
       // Liquid Glass: on or off, in either appearance.
       Rectangle {
         width: parent.width
-        height: 38
-        radius: 11
-        color: glassMouse.containsMouse && !Theme.glass ? Theme.fillHover : "transparent"
+        height: 40
+        radius: 12
+        color: glassMouse.containsMouse ? Theme.fillHover : "transparent"
+        Behavior on color { ColorAnimation { duration: Theme.ms(110) } }
         Icon {
           id: glassIcon
           x: 10
@@ -587,15 +918,14 @@ GlassSheen {}
         }
         // Switch, iOS style.
         Rectangle {
-          id: track
           anchors.right: parent.right
           anchors.rightMargin: 8
           anchors.verticalCenter: parent.verticalCenter
-          width: 38; height: 22; radius: 11
+          width: 40; height: 24; radius: 12
           color: island.glassOn ? Theme.green : Theme.ink(Theme.light ? 0.16 : 0.22)
           Behavior on color { ColorAnimation { duration: Theme.ms(160) } }
           Rectangle {
-            width: 18; height: 18; radius: 9
+            width: 20; height: 20; radius: 10
             y: 2
             x: island.glassOn ? parent.width - width - 2 : 2
             color: "#ffffff"
@@ -618,5 +948,13 @@ GlassSheen {}
         Accessible.onPressAction: island.setConfig("glass", !island.glassOn)
       }
     }
+  }
+
+  ShortcutPicker {
+    z: 20
+    anchors.fill: parent
+    island: page.island
+    open: page.pickerOpen
+    onCloseRequested: page.pickerOpen = false
   }
 }

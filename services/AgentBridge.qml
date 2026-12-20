@@ -982,7 +982,7 @@ Item {
   function newSession(agentId) {
     var id = agentId || defaultAgent || omarchyAgent
     var p = Agents.get(id)
-    if (!id || id === omarchyAgent || !p.launch) { Quickshell.execDetached(["omarchy-agent", "--pick"]); return }
+    if (!id || (id === omarchyAgent && id !== "antigravity") || !p.launch) { Quickshell.execDetached(["omarchy-agent", "--pick"]); return }
     Quickshell.execDetached(["sh", "-c", "[ -d \"$HOME/Work\" ] && cd \"$HOME/Work\"; exec omarchy-launch-tui --app-id=org.omarchy.agent \"$@\"", "sh"].concat(p.launch))
   }
 

@@ -61,15 +61,26 @@ QtObject {
   // Dynamic Island uses: a lively open with a small overshoot and a firmer,
   // nearly critically damped close.
   readonly property real openSpring: 3.6
-  readonly property real openDamping: 0.27
+  readonly property real openDamping: 0.42
   readonly property real closeSpring: 4.6
-  readonly property real closeDamping: 0.36
+  readonly property real closeDamping: 0.58
   // Size changes while already open (switching tabs): no visible bounce.
   readonly property real resizeSpring: 4.4
   readonly property real resizeDamping: 0.62
   readonly property real snapSpring: 6.0
-  readonly property real snapDamping: 0.42
+  readonly property real snapDamping: 0.6
   readonly property real mass: 1.0
 
   function ms(value) { return reduceMotion ? Math.min(value, 90) : value }
+
+  // Display faces, shipped with the plugin (assets/fonts, SIL OFL):
+  //   clockFont  Smooch Sans, tall and thin with oval figures: the Home
+  //              page's big clock
+  //   raceFont   Racing Sans One, a slanted racing face: the battery level
+  // Everything else uses the system font (`font`). Until a file has loaded
+  // (or if it is missing) the system font stands in.
+  readonly property FontLoader clockLoader: FontLoader { source: Qt.resolvedUrl("../assets/fonts/SmoochSans-Variable.ttf") }
+  readonly property FontLoader raceLoader: FontLoader { source: Qt.resolvedUrl("../assets/fonts/RacingSansOne-Regular.ttf") }
+  readonly property string clockFont: clockLoader.status === FontLoader.Ready ? clockLoader.name : font
+  readonly property string raceFont: raceLoader.status === FontLoader.Ready ? raceLoader.name : font
 }

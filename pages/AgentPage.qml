@@ -287,7 +287,7 @@ Page {
           width: open ? openW : closedW
           height: chip + 4
           radius: height / 2
-          color: open ? Theme.fill : barMouse.containsMouse && !Theme.glass ? Theme.fillHover : "transparent"
+          color: open ? Theme.fill : barMouse.containsMouse ? Theme.fillHover : "transparent"
 GlassSheen { visible: Theme.glass && agentBar.open }
           clip: true
           Behavior on width {
@@ -334,7 +334,7 @@ GlassSheen { visible: Theme.glass && agentBar.open }
                   anchors.fill: parent
                   radius: width / 2
                   color: chipItem.current && agentBar.open ? Theme.fillHover
-                    : chipMouse.containsMouse && !Theme.glass ? Theme.fill : "transparent"
+                    : chipMouse.containsMouse ? Theme.fill : "transparent"
                 }
                 Icon {
                   anchors.centerIn: parent

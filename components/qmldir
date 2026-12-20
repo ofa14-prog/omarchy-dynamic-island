@@ -10,6 +10,7 @@ singleton ArtCache 1.0 ArtCache.qml
 Label 1.0 Label.qml
 Icon 1.0 Icon.qml
 Flag 1.0 Flag.qml
+WavingFlag 1.0 WavingFlag.qml
 LiquidGlass 1.0 LiquidGlass.qml
 GlassSheen 1.0 GlassSheen.qml
 ShimmerText 1.0 ShimmerText.qml

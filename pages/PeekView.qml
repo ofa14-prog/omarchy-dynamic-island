@@ -9,6 +9,8 @@ Page {
   readonly property var info: island.peekData
   readonly property bool isAgent: info.icon.indexOf("agent") === 0
   readonly property bool isApp: info.icon.indexOf("app:") === 0
+  // A screenshot that was just saved: its thumbnail, a little wider than tall.
+  readonly property bool isShot: info.icon.indexOf("shot:") === 0
   readonly property string agentLogo: isAgent ? island.logoFor(info.icon.split(":")[1] || island.agentId) : ""
 
   Accessible.role: Accessible.AlertMessage
@@ -17,7 +19,7 @@ Page {
   Item {
     id: lead
     x: 14
-    width: 38; height: 38
+    width: view.isShot ? 56 : 38; height: 38
     anchors.verticalCenter: parent.verticalCenter
 
     Art {
@@ -26,15 +28,24 @@ Page {
       source: view.island.music.artUrl
       radius: 10
     }
+    Art {
+      anchors.fill: parent
+      visible: view.isShot
+      source: view.isShot ? view.info.icon.substring(5) : ""
+      placeholder: "image"
+      radius: 8
+      border.width: 1
+      border.color: Theme.edge
+    }
     Rectangle {
       anchors.fill: parent
-      visible: view.info.icon !== "music"
+      visible: view.info.icon !== "music" && !view.isShot
       radius: width / 2
       color: Qt.rgba(view.info.tint.r, view.info.tint.g, view.info.tint.b, 0.18)
       Icon {
         anchors.centerIn: parent
         size: 20
-        name: view.isApp ? "" : view.isAgent ? (view.agentLogo ? "" : "sparkles") : view.info.icon
+        name: view.isApp || view.isShot ? "" : view.isAgent ? (view.agentLogo ? "" : "sparkles") : view.info.icon
         source: view.isApp ? view.info.icon.substring(4) : view.agentLogo
         color: view.info.tint
       }

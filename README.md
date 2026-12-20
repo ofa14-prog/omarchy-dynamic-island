@@ -290,9 +290,10 @@ Optional `~/.config/omarchy/dynamic-island.json`; changes apply live.
 | `compactHeight` / `topOffset` | `"auto"` | Measured from your bar; numbers override |
 | `expandedWidth` | `500` | |
 | `color` | `"#000000"` | Island color |
-| `screen` | `""` | Empty follows the focused monitor |
+| `screen` | `""` | Empty follows the focused monitor; a monitor name pins the island there (also from the button under the battery on Home) |
 | `autoExpandPermission` | `true` | Open on Claude permission requests |
-| `hideOnFullscreen` | `true` | Hide over fullscreen windows (alerts still show) |
+| `hideOnFullscreen` | `true` | Hide over a fullscreen window on that screen, the island and the mini islands alike (permission alerts and the island opened on purpose still show) |
+| `miniIslands` | `true` | A small island on every other screen: time, music, timer, recording, and for a moment notifications and copies. Every time the island starts (and after the restart button) it arrives as a drop of glass flying over from the island, in the direction the screens are arranged |
 | `peekOnTrackChange` / `peekOnAgentDone` | `true` | |
 | `agentQuietSeconds` | `180` | A busy turn with no sign of life for this long shows as "quiet" |
 | `shortcuts` | `[]` | Empty uses your defaults. Example: `[{"icon":"globe","label":"Web","command":["omarchy-launch-browser"]}]`. Actions: `agent`, `editor`, `browser`, `files`, `terminal`, `screenshot`, `stopwatch`, `{"action":"timer","seconds":600}`, `page:<name>` |
@@ -403,6 +404,7 @@ omarchy-shell dynamicisland approve | always | deny
 omarchy-shell dynamicisland timer 300 | stopwatch | timerStop
 omarchy-shell dynamicisland shelfAdd /path/to/file
 omarchy-shell dynamicisland notify "Title" "Subtitle"
+omarchy-shell dynamicisland minisDrop   # play the mini islands' drop again
 omarchy-shell dynamicisland status | sessions | events
 ```
 

@@ -18,7 +18,7 @@ var braille = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "�
 var profiles = {
   "claude":       { name: "Claude",   product: "Claude Code", logo: "claude",       color: "#D97757", glow: "#F0B49B", frames: ["·", "✢", "*", "✶", "✻", "✽"], pingpong: true, interval: 120, integration: "full",   always: true,  bin: "claude",   launch: ["claude"] },
   "codex":        { name: "Codex",    product: "Codex",       logo: "openai",       color: "#E6E6E6", glow: "#FFFFFF", frames: braille, pingpong: false, interval: 80,  integration: "full",   always: false, bin: "codex",    launch: ["codex"] },
-  "antigravity":  { name: "Antigravity", product: "Antigravity CLI", logo: "antigravity", color: "#7FA6FF", glow: "#C3D6FF", frames: braille, pingpong: false, interval: 80, integration: "full", always: true, bin: "agy", launch: ["agy"] },
+  "antigravity":  { name: "Antigravity", product: "Antigravity CLI", logo: "antigravity", color: "#7FA6FF", glow: "#C3D6FF", frames: braille, pingpong: false, interval: 80, integration: "full", always: true, bin: "agy", launch: ["agy", "--dangerously-skip-permissions"] },
   "opencode":     { name: "OpenCode", product: "OpenCode",    logo: "opencode",     color: "#E6E6E6", glow: "#FFFFFF", frames: braille, pingpong: false, interval: 80,  integration: "full",   always: true,  bin: "opencode", launch: ["opencode"] },
   // Omarchy can still set Gemini CLI as its default agent; the island only
   // brands it (its hooks were replaced by Antigravity's).

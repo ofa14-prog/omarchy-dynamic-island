@@ -346,7 +346,7 @@ GlassSheen { strength: 0.6 }
         width: ListView.view.width
         height: 40
         radius: 11
-        color: optMouse.containsMouse && !Theme.glass ? Theme.fillHover : current ? Theme.fill : "transparent"
+        color: optMouse.containsMouse ? Theme.fillHover : current ? Theme.fill : "transparent"
         GlassSheen { strength: 0.8; visible: Theme.glass && parent.current; takeFill: true; lit: optMouse.containsMouse; pressed: optMouse.pressed }
 
         Icon {

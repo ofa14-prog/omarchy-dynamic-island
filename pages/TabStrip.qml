@@ -23,8 +23,10 @@ Page {
     agent: "AI" + (island.runningAgents.length ? ": " + island.runningAgents.map(id => island.profile(id).product).join(", ") : ""),
     timer: I18n.t("Zamanlayıcı"), shelf: I18n.t("Raf") })
 
-  readonly property int closeSize: 36
-  readonly property real segment: (width - closeSize - 8) / Math.max(1, island.pages.length)
+  // The end cap: its own pill holding restart and close.
+  readonly property int closeSize: 34
+  readonly property int endW: closeSize * 2 + 10
+  readonly property real segment: (width - endW - 8) / Math.max(1, island.pages.length)
   readonly property int currentIndex: island.pages.indexOf(island.page)
 
   Accessible.role: Accessible.PageTabList
@@ -225,13 +227,14 @@ Page {
         if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space) { island.setPage(key); event.accepted = true }
       }
 
-      // Hover feedback on the tabs that are not selected.
+      // Hover feedback on the tabs that are not selected (plain themes only:
+      // over Liquid Glass the tabs stay still under the pointer).
       Rectangle {
         anchors.fill: parent
         anchors.margins: 1
         radius: height / 2
         color: Theme.hairline
-        opacity: tabMouse.containsMouse && !tab.current ? 1 : 0
+        opacity: tabMouse.containsMouse && !tab.current && !island.glassOn ? 1 : 0
         visible: opacity > 0
         Behavior on opacity { NumberAnimation { duration: Theme.ms(120) } }
       }
@@ -331,16 +334,40 @@ Page {
     }
   }
 
-  IslandButton {
+  Rectangle {
+    id: endCap
     anchors.right: parent.right
-    anchors.verticalCenter: parent.verticalCenter
-    size: strip.closeSize
-    icon: "chevron-up"
-    iconSize: 18
-    filled: false
-    tint: Theme.secondary
-    accessibleName: I18n.t("Adayı kapat")
-    hint: "Esc"
-    onClicked: island.collapse()
+    width: strip.endW
+    height: parent.height
+    radius: height / 2
+    color: Theme.ink(Theme.light ? 0.05 : 0.06)
+    GlassSheen { strength: 0.7; takeFill: true; fill: Theme.ink(Theme.light ? 0.05 : 0.06) }
+    Row {
+      anchors.centerIn: parent
+      spacing: 2
+      // Restart: click restarts the Omarchy shell (bar and island reload,
+      // the island drops back in); right-click only clears a stuck island.
+      IslandButton {
+        size: strip.closeSize
+        icon: "restart"
+        iconSize: 16
+        filled: false
+        tint: Theme.secondary
+        accessibleName: I18n.t("Omarchy kabuğunu yeniden başlat")
+        hint: I18n.t("Sağ tık: yalnızca adayı yenile")
+        onClicked: island.restartShell()
+        onRightClicked: island.resetIsland()
+      }
+      IslandButton {
+        size: strip.closeSize
+        icon: "chevron-up"
+        iconSize: 18
+        filled: false
+        tint: Theme.secondary
+        accessibleName: I18n.t("Adayı kapat")
+        hint: "Esc"
+        onClicked: island.collapse()
+      }
+    }
   }
 }

@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.21.0
+
+- Home page redrawn: a big clock in Smooch Sans whose digits roll as the minutes turn, the battery
+  in a slanted racing face with a three-bar capsule, a waving language flag and a palette (each
+  opening an arrowed popover), the date under the clock, and the launch shortcuts as an endless
+  hand of playing cards coloured from each app's logo, with a picker to add and remove them.
+- Mini islands: every other screen gets a small island with the time, music, a running timer or
+  recording, and for a moment the island's notifications and what was just copied (kind and
+  size only). When the island starts, a drop of glass buds off it, flies over the screen edge in
+  the direction the screens are arranged, and grows into the next screen's mini island.
+  `miniIslands` turns them off; `minisDrop` (IPC) plays the drop again.
+- Choose the island's screen from a button under the battery on Home (or follow the pointer).
+- Hidden over a fullscreen window on the island's own screen (it looked at the focused screen),
+  mini islands too; automatic notifications no longer show over fullscreen.
+- Crisper glass edges at fractional scales, no jelly wobble, calmer open and close springs.
+- Restart and close buttons in the tab bar; screenshots and recordings hide the island.
+
 ## 1.20.6
 
 - Artwork cache bounded against a media player that sends many large artwork URLs: at most 8
