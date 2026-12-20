@@ -51,7 +51,7 @@ Scope {
   // A fullscreen window on this screen: out of the way (island's table).
   readonly property bool fullscreenHere: !!host.cfg("hideOnFullscreen") && !!scr && host.fullscreenOn[scr.name] === true
 
-  readonly property bool wantOn: host.miniOn && multi && !isMain && host.minisLaunched
+  readonly property bool wantOn: host.miniOn && !host.userHidden && multi && !isMain && host.minisLaunched
     && host.introDone && !host.captureHidden && !fullscreenHere
 
   // ---------------------------------------------------------------- state

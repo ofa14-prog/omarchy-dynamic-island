@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.23.0
+
+- Hide the island at will (#3): the eye button in the open island's tab bar puts it away, leaving
+  only a faint line at the top of the screen; hover the line and click it to bring the island
+  back. The mini islands and the bubbles go with it, notifications wait, and it stays hidden
+  across restarts. A permission request or a ringing timer still shows, and the island still opens
+  on its key. IPC `hide`, `show` and `toggleHidden` for a key binding (see the README).
+
 ## 1.22.0
 
 - Music as a turntable: the artwork is the record's label, the record spins while it plays and

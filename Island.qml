@@ -101,6 +101,7 @@ Item {
     autoExpandPermission: true,
     hideOnFullscreen: true,
     miniIslands: true,      // a small island on every other screen (time, music, timer, notifications)
+    hidden: false,          // put away by the eye button / hide IPC; a faint handle brings it back
     glass: true,            // Liquid Glass: translucent, blurred, light on the edges, liquid merges
     glassOpacity: 0.56,     // how dark the glass is (0..1)
     ambient: true,          // artwork-colored glow around the island while music plays
@@ -698,7 +699,7 @@ Item {
     wanted: island.mode !== "expanded" || [rightBubble, leftBubble].some(b => b.kind === "music" && b.shown)
   }
   readonly property alias audio: audioSvc
-  readonly property bool ambientOn: cfg("ambient") && musicLive && !fullscreenHidden
+  readonly property bool ambientOn: cfg("ambient") && musicLive && !fullscreenHidden && !tuckedAway
 
   readonly property alias agents: agentsSvc
   readonly property alias music: musicSvc
@@ -943,7 +944,7 @@ Item {
   // ---- peek
   property var peekData: ({ icon: "", title: "", subtitle: "", tint: "#ffffff", target: "" })
   function peek(icon, title, subtitle, tint, ms, target) {
-    if (mode === "expanded" || !introDone) return
+    if (mode === "expanded" || !introDone || userHidden) return
     peekData = { icon: icon, title: title || "", subtitle: subtitle || "", tint: tint || Theme.fg, target: target || "" }
     springMode = "open"
     mode = "peek"
@@ -1488,6 +1489,22 @@ esac`]
   // island opened on purpose.
   readonly property bool fullscreenHidden: !!cfg("hideOnFullscreen") && !alertActive && mode !== "expanded"
     && fullscreenOn[screenName] === true
+
+  // ================================================================ hidden at will
+  // The eye button in the open island's tab bar, the IPC (hide / show /
+  // toggleHidden, for a key binding) or the handle put the island away
+  // until it is brought back; it stays away across restarts. Hidden, only
+  // a faint handle is left at the top (hover it to see it, click it to bring
+  // the island back); notifications wait, but an alert (a permission
+  // request, the timer ringing) still shows and so does the island opened on
+  // purpose. The mini islands go with it.
+  readonly property bool userHidden: !!cfg("hidden")
+  readonly property bool tuckedAway: userHidden && !alertActive && mode !== "expanded"
+  function setHidden(on) {
+    if (!!on === userHidden) return
+    setConfig("hidden", !!on)
+    if (on && mode === "expanded") collapse()
+  }
   // Screen name → a real fullscreen window (not just maximized) on the
   // workspace it shows (or its open special workspace). Read from hyprctl:
   // Quickshell's hasFullscreen counts maximized windows and is not kept up
@@ -1534,6 +1551,9 @@ hyprctl -j monitors 2>/dev/null | jq -c --argjson c "$c" 'map({key: .name, value
     function restartShell(): string { island.restartShell(); return "ok" }
     function open(page: string): string { island.openPage(page || island.defaultPage(), "key"); return "ok" }
     function close(): string { island.collapse(); return "ok" }
+    function hide(): string { island.setHidden(true); return "hidden" }
+    function show(): string { island.setHidden(false); return "shown" }
+    function toggleHidden(): string { island.setHidden(!island.userHidden); return island.userHidden ? "hidden" : "shown" }
     function approve(): string { return island.agents.respond("", "allow") ? "ok" : "no-request" }
     function always(): string { return island.agents.respond("", "always") ? "ok" : "no-request" }
     function deny(): string { return island.agents.respond("", "deny") ? "ok" : "no-request" }
@@ -1675,9 +1695,10 @@ hyprctl -j monitors 2>/dev/null | jq -c --argjson c "$c" 'map({key: .name, value
     // Only the island (and its bubble) take input; everything else on this
     // surface clicks straight through to the bar and windows.
     mask: Region {
-      item: island.fullscreenHidden || island.intro === "hidden" ? null : maskItem
-      Region { item: island.fullscreenHidden || !rightBubble.shown ? null : rightHit }
-      Region { item: island.fullscreenHidden || !leftBubble.shown ? null : leftHit }
+      item: island.fullscreenHidden || island.tuckedAway || island.intro === "hidden" ? null : maskItem
+      Region { item: island.fullscreenHidden || island.tuckedAway || !rightBubble.shown ? null : rightHit }
+      Region { item: island.fullscreenHidden || island.tuckedAway || !leftBubble.shown ? null : leftHit }
+      Region { item: island.tuckedAway && !island.fullscreenHidden ? handle : null }
     }
 
     FocusScope {
@@ -1720,14 +1741,55 @@ hyprctl -j monitors 2>/dev/null | jq -c --argjson c "$c" 'map({key: .name, value
 
       // ------------------------------------------------------------ shape
 
+      // The handle left while the island is hidden: a faint line where it
+      // was. Hovered it grows and says what it does; clicked, the island
+      // comes back.
+      Item {
+        id: handle
+        readonly property bool on: island.tuckedAway && !island.fullscreenHidden && !island.captureHidden
+        width: 120; height: 22
+        x: Math.round((parent.width - width) / 2)
+        y: 0
+        visible: pill.opacity > 0.01
+        HoverHandler { id: handleHover; enabled: handle.on; cursorShape: Qt.PointingHandCursor }
+        TapHandler { enabled: handle.on; onTapped: island.setHidden(false) }
+        Rectangle {
+          id: pill
+          anchors.horizontalCenter: parent.horizontalCenter
+          y: 4
+          width: handleHover.hovered ? 112 : 44
+          height: handleHover.hovered ? 16 : 5
+          radius: height / 2
+          color: handleHover.hovered ? Qt.rgba(0, 0, 0, 0.82) : Theme.ink(0.35)
+          border.width: handleHover.hovered ? 1 : 0
+          border.color: Qt.rgba(1, 1, 1, 0.14)
+          opacity: handle.on ? 1 : 0
+          Behavior on opacity { NumberAnimation { duration: Theme.ms(240) } }
+          Behavior on width { SpringAnimation { spring: 4.5; damping: 0.4; epsilon: 0.05 } }
+          Behavior on height { SpringAnimation { spring: 4.5; damping: 0.4; epsilon: 0.05 } }
+          Behavior on color { ColorAnimation { duration: Theme.ms(160) } }
+          Text {
+            anchors.centerIn: parent
+            text: I18n.t("Adayı göster")
+            textFormat: Text.PlainText
+            font.pixelSize: 10
+            color: "#ffffff"
+            opacity: handleHover.hovered && pill.height > 12 ? 1 : 0
+            Behavior on opacity { NumberAnimation { duration: Theme.ms(120) } }
+          }
+        }
+        Accessible.role: Accessible.Button
+        Accessible.name: I18n.t("Adayı göster")
+      }
+
       Item {
         id: stage
         width: shape.width
         height: shape.height
         x: Math.round((parent.width - width) / 2) + island.shakeX + leanX
         y: Math.round(island.topY + island.bounceY + island.introY)
-        opacity: island.fullscreenHidden || island.intro === "hidden" ? 0 : 1
-        scale: (island.fullscreenHidden ? 0.6 : 1) * pressScale
+        opacity: island.fullscreenHidden || island.tuckedAway || island.intro === "hidden" ? 0 : 1
+        scale: (island.fullscreenHidden ? 0.6 : island.tuckedAway ? 0.3 : 1) * pressScale
         transformOrigin: Item.Top
 
         property real leanX: 0

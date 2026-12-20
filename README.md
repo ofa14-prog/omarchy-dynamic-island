@@ -202,6 +202,7 @@ island never takes you to the terminal, for any agent. Answering in the terminal
 | Bubble: click | Open that activity |
 | Bubble: double-click (or right-click) | Swap it with the center: it moves into the island, the center takes its place |
 | Bubble: middle-click | Play / pause music, pause / resume the timer |
+| Eye button in the open island's tab bar | Hide the island: only a faint line stays at the top of the screen (the mini islands go too). Hover the line to see it, click it to bring the island back. It stays hidden across restarts; notifications wait, but a permission request or a ringing timer still shows, and the island still opens on its key |
 
 Keyboard while the island has focus: `Esc` close or deny · `Enter`/`Y` allow · `A` always ·
 `N` deny · `T` go to terminal · `[` `]` switch tabs · `Tab` move between controls · `Space` play/pause.
@@ -292,6 +293,7 @@ Optional `~/.config/omarchy/dynamic-island.json`; changes apply live.
 | `color` | `"#000000"` | Island color |
 | `screen` | `""` | Empty follows the focused monitor; a monitor name pins the island there (also from the button under the battery on Home) |
 | `autoExpandPermission` | `true` | Open on Claude permission requests |
+| `hidden` | `false` | The island is put away (set by the eye button, the handle and the `hide` / `show` / `toggleHidden` IPC) |
 | `hideOnFullscreen` | `true` | Hide over a fullscreen window on that screen, the island and the mini islands alike (permission alerts and the island opened on purpose still show) |
 | `miniIslands` | `true` | A small island on every other screen: time, music, timer, recording, and for a moment notifications and copies. Every time the island starts (and after the restart button) it arrives as a drop of glass flying over from the island, in the direction the screens are arranged |
 | `peekOnTrackChange` / `peekOnAgentDone` | `true` | |
@@ -397,6 +399,12 @@ missing, so adding a language is one more table there plus its entry in `compone
 
 ## IPC
 
+To hide and show the island on a key, bind the IPC in `~/.config/hypr/bindings.lua`:
+
+```lua
+o.bind("SUPER + ALT + H", "Dynamic Island: hide / show", "omarchy-shell -q dynamicisland toggleHidden")
+```
+
 ```sh
 omarchy-shell dynamicisland toggle | open <home|music|agent|timer|shelf> | close
 omarchy-shell dynamicisland reset | restartShell   # clear a stuck island | restart the shell
@@ -405,6 +413,7 @@ omarchy-shell dynamicisland timer 300 | stopwatch | timerStop
 omarchy-shell dynamicisland shelfAdd /path/to/file
 omarchy-shell dynamicisland notify "Title" "Subtitle"
 omarchy-shell dynamicisland minisDrop   # play the mini islands' drop again
+omarchy-shell dynamicisland hide | show | toggleHidden   # put the island away / bring it back
 omarchy-shell dynamicisland status | sessions | events
 ```
 

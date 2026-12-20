@@ -23,9 +23,9 @@ Page {
     agent: "AI" + (island.runningAgents.length ? ": " + island.runningAgents.map(id => island.profile(id).product).join(", ") : ""),
     timer: I18n.t("Zamanlayıcı"), shelf: I18n.t("Raf") })
 
-  // The end cap: its own pill holding restart and close.
+  // The end cap: its own pill holding hide, restart and close.
   readonly property int closeSize: 34
-  readonly property int endW: closeSize * 2 + 10
+  readonly property int endW: closeSize * 3 + 12
   readonly property real segment: (width - endW - 8) / Math.max(1, island.pages.length)
   readonly property int currentIndex: island.pages.indexOf(island.page)
 
@@ -345,6 +345,18 @@ Page {
     Row {
       anchors.centerIn: parent
       spacing: 2
+      // Hide: the island goes away, leaving a faint handle at the top to
+      // bring it back (or the hide/show IPC on a key).
+      IslandButton {
+        size: strip.closeSize
+        icon: "eye-off"
+        iconSize: 17
+        filled: false
+        tint: Theme.secondary
+        accessibleName: I18n.t("Adayı gizle")
+        hint: I18n.t("Geri getirmek için üstteki çizgiye tıkla")
+        onClicked: island.setHidden(true)
+      }
       // Restart: click restarts the Omarchy shell (bar and island reload,
       // the island drops back in); right-click only clears a stuck island.
       IslandButton {

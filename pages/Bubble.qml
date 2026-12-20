@@ -20,7 +20,7 @@ Item {
   property Item anchor               // the island's stage
   property int side: 1
   property string activity: ""
-  readonly property bool shown: activity !== "" && island.mode === "compact" && !island.fullscreenHidden && island.introDone
+  readonly property bool shown: activity !== "" && island.mode === "compact" && !island.fullscreenHidden && !island.tuckedAway && island.introDone
   property string kind: ""                       // keep content while hiding
   onActivityChanged: if (activity !== "") kind = activity
   Component.onCompleted: if (activity !== "") kind = activity
