@@ -1359,13 +1359,17 @@ Item {
     property double lastAt: 0
     running: island.miniOn && Quickshell.screens.length > 1
     onRunningChanged: if (running) startedAt = Date.now()
+    // Only the kind and a size ever leave this script, never the content.
+    // Every read is bounded in time and bytes (a clipboard owner may send
+    // endlessly): text is counted up to 1 MiB, a file list read up to 64 KiB,
+    // and an image or a secret is not read at all.
     command: ["wl-paste", "--watch", "sh", "-c", `
-t=$(timeout 1 wl-paste --list-types 2>/dev/null)
+t=$(timeout 1 wl-paste --list-types 2>/dev/null | head -c 8192)
 case "$t" in
-  *x-kde-passwordManagerHint*) cat >/dev/null; echo "secret 0" ;;
-  *image/*) cat >/dev/null; echo "image 0" ;;
-  *text/uri-list*) cat >/dev/null; echo "files $(timeout 1 wl-paste --type text/uri-list 2>/dev/null | grep -c '^file:')" ;;
-  *) echo "text $(wc -m | tr -d ' ')" ;;
+  *x-kde-passwordManagerHint*) echo "secret 0" ;;
+  *image/*) echo "image 0" ;;
+  *text/uri-list*) echo "files $(timeout 1 wl-paste --type text/uri-list 2>/dev/null | head -c 65536 | grep -c '^file:')" ;;
+  *) echo "text $(timeout 1 head -c 1048576 | wc -m | tr -d ' ')" ;;
 esac`]
     stdout: SplitParser {
       onRead: line => {
