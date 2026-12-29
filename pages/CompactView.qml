@@ -82,15 +82,18 @@ Page {
     readonly property bool waits: st === "waiting" || st === "input" || island.agents.pending.some(r => r.agent === agentId)
     readonly property var look: island.agents.look(session)
 
+    readonly property bool tight: island.mitosisCellCount >= 3
+
     Item {
       id: halfLead
-      x: Math.max(5, view.edge - 2)
-      width: view.lead; height: view.lead
+      x: half.tight ? 7 : Math.max(5, view.edge - 2)
+      width: half.tight ? Math.round(view.lead * 0.76) : view.lead
+      height: width
       anchors.verticalCenter: parent.verticalCenter
       AgentSpinner {
         agent: half.agentId
         anchors.centerIn: parent
-        size: Math.round(view.lead * 0.82)
+        size: Math.round(halfLead.width * 0.82)
         visible: half.look.icon === ""
         running: half.working
       }
@@ -98,18 +101,18 @@ Page {
         anchors.centerIn: parent
         visible: half.look.icon !== ""
         name: half.look.icon
-        size: Math.round(view.lead * 0.8)
+        size: Math.round(halfLead.width * 0.8)
         color: half.look.tone === "green" ? Theme.green : half.look.tone === "red" ? Theme.red : Theme.secondary
       }
     }
     Row {
       anchors.right: parent.right
-      anchors.rightMargin: view.edge + 2
+      anchors.rightMargin: half.tight ? 8 : view.edge + 2
       anchors.left: halfLead.right
-      anchors.leftMargin: 8
+      anchors.leftMargin: half.tight ? 4 : 7
       anchors.verticalCenter: parent.verticalCenter
       layoutDirection: Qt.RightToLeft
-      spacing: 3
+      spacing: half.tight ? 2 : 3
       Rectangle {
         visible: half.waits
         width: 6; height: 6; radius: 3
@@ -124,11 +127,11 @@ Page {
       }
       ShimmerText {
         anchors.verticalCenter: parent.verticalCenter
-        width: Math.max(24, Math.min(implicitWidth, parent.width - (half.waits ? 11 : 0) - 17))
+        width: Math.max(24, Math.min(implicitWidth, parent.width - (half.waits ? 9 : 0) - (half.tight ? 13 : 17)))
         label: half.waits ? I18n.t("İzin gerekiyor")
           : half.st === "tool" && half.session && half.session.tool ? half.session.tool + "…" : I18n.t(half.look.label)
         running: half.working
-        font.pixelSize: 11
+        font.pixelSize: half.tight ? 10 : 11
         font.weight: Font.DemiBold
         baseColor: half.look.tone === "green" ? Theme.green : half.look.tone === "red" ? Theme.red
           : half.look.tone === "dim" ? Theme.secondary : half.prof.color
@@ -139,7 +142,7 @@ Page {
         anchors.verticalCenter: parent.verticalCenter
         source: island.logoFor(half.agentId)
         name: source ? "" : "sparkles"
-        size: 12
+        size: half.tight ? 11 : 12
         color: half.prof.color
         opacity: 0.9
       }
@@ -155,15 +158,20 @@ Page {
 
   Page {
     anchors.fill: parent
-    shown: view.kind === "agent" && island.splitIsland
+    shown: view.kind === "agent" && island.halvesOn
     Repeater {
-      model: [0, 1, 2].slice(0, island.splitCount)
+      model: [0, 1, 2].slice(0, island.mitosisCellCount)
       AgentHalf {
         required property int modelData
-        x: modelData * (width + island.splitGap)
-        width: (parent.width - island.splitGap * (island.splitCount - 1)) / island.splitCount
+        readonly property var cell: island.mitosisState.cells[modelData] || ({ x: 0, w: 0, op: 0, scale: 1 })
+        x: cell.x
+        width: Math.max(0, cell.w)
         height: parent.height
-        agentId: island.splitOrder[modelData] || ""
+        agentId: island.activeSplitOrder[modelData] || ""
+        opacity: cell.op
+        scale: cell.scale
+        transformOrigin: Item.Center
+        clip: true
       }
     }
   }
@@ -171,7 +179,7 @@ Page {
   // ---------------------------------------------------------------- agent
   Page {
     anchors.fill: parent
-    shown: view.kind === "agent" && !island.splitIsland
+    shown: view.kind === "agent" && !island.halvesOn
 
     Item {
       id: agentLead

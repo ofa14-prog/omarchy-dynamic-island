@@ -5,7 +5,25 @@
 - Compact agent activity now supports up to three simultaneous agents. The island keeps its
   standard shape for one agent and divides the available width into equal halves or thirds for
   two or three agents, without growing into neighboring top-bar widgets.
-- Added regression coverage for the 1/2/3-agent segment geometry and dynamic QML repeater count.
+- Added a real-time GPU 2D SDF mitosis and cellular membrane shader (`shaders/mitosis.frag` /
+  `shaders/mitosis.frag.qsb` and `components/MitosisSurface.qml`) for 1 → 2 → 3 agent divisions
+  and 3 → 2 → 1 coalescence:
+  - 5 biological phases using cubic polynomial smooth-minimum (`smin`) with zero-bulge `k_flush`
+    overlap coupling: intact cell, internal cleavage furrow (dark fissure + twin luminous walls),
+    figure-8 / peanut constriction, hourglass necking, and clean elastic abscission.
+  - 4-layer membrane treatment (`"membrane": true` by default): translucent lipid-bilayer
+    subsurface glow, continuous double-layer specular rim, transient twin cleavage walls, and an
+    unclipped outer refractive aura rendered as a sibling behind `shape`.
+  - Driven by `FrameAnimation.frameTime` (native display VSync unlocked for 60 / 120 / 144 /
+    165 / 240+ Hz monitors with a 60 Hz minimum simulation substep floor and zero idle ticks).
+  - Keeps Liquid Glass side bubbles (music, timer, shelf) visible while `MitosisSurface` draws
+    the center agent pills.
+- Tightened 3-agent compact pill typography and spacing in `pages/CompactView.qml` so status labels
+  like `"Thinking…"` fit without truncation.
+- Matched Codex's `"5h window"` short-limit label alongside Claude's `"Session (5-hour)"` in
+  `services/AgentBridge.qml`.
+- Added unit regression coverage (`tests/test_split_layout.py`) for 1/2/3-agent geometry,
+  `smin` blend-radius invariants, VSync stepping, and compiled shader presence.
 
 ## 1.20.6
 

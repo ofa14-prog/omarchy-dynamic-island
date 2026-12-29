@@ -103,6 +103,7 @@ Item {
     hideOnFullscreen: true,
     glass: true,            // Liquid Glass: translucent, blurred, light on the edges, liquid merges
     glassOpacity: 0.56,     // how dark the glass is (0..1)
+    membrane: true,          // biological membrane rim during agent mitosis
     ambient: true,          // artwork-colored glow around the island while music plays
     ambientAudio: true,     // …breathing with the sound (needs cava)
     shortcuts: [],
@@ -111,6 +112,7 @@ Item {
   })
   property var userConfig: ({})
   function cfg(key) { return userConfig[key] !== undefined ? userConfig[key] : defaults[key] }
+  readonly property bool membraneOn: cfg("membrane") !== false
 
   FileView {
     id: configFile
@@ -215,23 +217,26 @@ Item {
       || agents.sessionList.some(x => x.agent === id && (agents.isBusy(x) || agents.needsYou(x))))
   }
   readonly property bool splitIsland: workingAgents.length >= 2 && primary === "agent"
-  // Which agent sits on which half. An agent keeps its side for as long as
-  // it works; a newcomer takes the free side. Never more than two.
+  // Which agent sits on which cell (up to 3 equal segments). An agent keeps
+  // its slot for as long as it works; newcomers take the next slot.
   property var splitOrder: []
+  // Persists the last visible agent slots while coalescing back (3 -> 2 -> 1)
+  // so departing cells keep their icon/label until they merge into the parent.
+  property var splitDisplayOrder: []
   onWorkingAgentsChanged: {
     var keep = splitOrder.filter(id => workingAgents.indexOf(id) !== -1)
     workingAgents.forEach(id => { if (keep.indexOf(id) === -1) keep.push(id) })
     keep = keep.slice(0, 3)
     if (JSON.stringify(keep) !== JSON.stringify(splitOrder)) splitOrder = keep
+    if (keep.length >= 2) splitDisplayOrder = keep.slice()
+    else if (keep.length === 1 && splitDisplayOrder.length === 0) splitDisplayOrder = keep.slice()
   }
-  // The gap between the segments springs open and closed; while it is open
-  // the island is drawn as separate pills instead of one shape.
-  property real splitGap: splitIsland && mode === "compact" && introDone ? 6 : 0
-  Behavior on splitGap {
-    enabled: !Theme.reduceMotion
-    SpringAnimation { spring: 4; damping: 0.38; epsilon: 0.05 }
-  }
-  readonly property bool halvesOn: mode === "compact" && (splitIsland || splitGap > 0.05)
+  // Resting separation between independent agent pills (px). Sized so cubic
+  // smin (k_max <= restGap * 2.55, g_snap = k / 3) snaps cleanly before rest.
+  readonly property real splitGap: 10
+  readonly property bool mitosisOn: mode === "compact" && introDone
+    && (splitIsland || splitU > 0.002 || (primary === "agent" && membraneOn))
+  readonly property bool halvesOn: mode === "compact" && introDone && (splitIsland || splitU > 0.02)
   // The agent the AI page shows: the one picked in its bar while it still
   // runs, else the most urgent running one, else the island's agent.
   property string viewAgent: ""
@@ -1003,9 +1008,242 @@ Item {
   // Each segment reacts on its own: no whole-island grow or lean; the segment
   // under the pointer lights up and hovering opens its agent.
   readonly property int splitCount: splitIsland ? splitOrder.length : 0
-  readonly property int hoveredHalf: halvesOn && hovered && splitCount > 0
-    ? Math.min(splitCount - 1, Math.floor(hover.point.position.x / (stage.width / splitCount))) : -1
-  readonly property string hoveredAgent: hoveredHalf >= 0 ? (splitOrder[hoveredHalf] || "") : ""
+  // Continuous biological mitosis timeline u in [0, 2]:
+  //   0.0 -> 1 intact cell
+  //   0.0 .. 1.0 -> Mitosis I (1 -> 2 cells: cleavage -> peanut -> hourglass -> snap)
+  //   1.0 -> 2 equal cells
+  //   1.0 .. 2.0 -> Mitosis II (2 -> 3 cells: cleavage -> peanut -> hourglass -> snap)
+  //   2.0 -> 3 equal cells
+  // Reversing plays smooth liquid coalescence (3 -> 2 -> 1).
+  readonly property real splitTargetU: mode === "compact" && introDone && primary === "agent"
+    ? (splitCount >= 3 ? 2 : splitCount === 2 ? 1 : 0) : 0
+  property real splitU: 0
+  property real mitosisTime: 0
+  readonly property bool mitosisAnimating: !Theme.reduceMotion && Math.abs(splitU - splitTargetU) > 0.0005
+  readonly property int mitosisCellCount: splitU > 1.002 ? 3 : (splitU > 0.002 ? 2 : 1)
+
+  onSplitTargetUChanged: {
+    if (Theme.reduceMotion || mode !== "compact") splitU = splitTargetU
+  }
+
+  function clamp01(v) { return Math.max(0, Math.min(1, v)) }
+  function mixNum(a, b, t) { return a + (b - a) * t }
+  function sstep(e0, e1, x) {
+    var t = clamp01((x - e0) / (e1 - e0))
+    return t * t * (3 - 2 * t)
+  }
+  function smooth5(t) {
+    t = clamp01(t)
+    return t * t * t * (t * (t * 6 - 15) + 10)
+  }
+  function smoother(e0, e1, x) {
+    return smooth5((x - e0) / (e1 - e0))
+  }
+  // Damped surface-tension recoil right after abscission (t >= 0.75).
+  function snapRecoil(t) {
+    if (t <= 0.75) return 0
+    var dt = t - 0.75
+    var env = Math.exp(-13.0 * dt) * (1.0 - sstep(0.94, 1.0, t))
+    return env * Math.sin(25.0 * dt)
+  }
+  // Smooth-min coupling k(gap):
+  //  - overlap (gap < 0): k = k_flush -> zero outward bulge, exact flat capsule
+  //  - peanut & hourglass (0..snap): k = kMax -> silky C2 liquid neck
+  //  - post-abscission (snap..restGap): eases to 0 -> elastic teardrop snap-back
+  function computeBlendK(gap, hh, kMax, restGap) {
+    if (gap < -40) return 0
+    if (gap < 0) {
+      var dx = Math.max(0, hh + gap * 0.5)
+      var kFlush = 6.0 * (Math.sqrt(dx * dx + hh * hh) - hh)
+      return Math.min(kMax, kFlush)
+    }
+    var snapEnd = kMax / 3.0 + 0.35
+    if (gap <= snapEnd) return kMax
+    return kMax * (1.0 - smoother(snapEnd, restGap, gap))
+  }
+
+  // Evaluate exact 5-phase biological mitosis geometry for any (totalW, totalH, u).
+  function evaluateMitosis(totalW, totalH, u) {
+    u = Math.max(0, Math.min(2, Number(u) || 0))
+    var restGap = splitGap
+    var baseHH = Math.max(8, totalH * 0.5)
+    var cy = totalH * 0.5
+    var vScale = baseHH / 22.0
+    var kMax = Math.min(baseHH * 1.75, restGap * 2.55)
+    var overlap = Math.min(14.0, baseHH * 0.78)
+    var w2 = (totalW - restGap) / 2.0
+    var w3 = (totalW - restGap * 2.0) / 3.0
+
+    if (u <= 1.0) {
+      var t = u
+      var sep = smoother(0.03, 0.88, t)
+      var rec = snapRecoil(t)
+      var turgor  =  1.35 * vScale * Math.sin(Math.PI * sstep(0.02, 0.36, t))
+      var stretch = -1.15 * vScale * Math.sin(Math.PI * sstep(0.32, 0.77, t))
+      var rebound =  2.85 * vScale * rec
+      var hh0 = baseHH + turgor + stretch + rebound * 0.9
+      var hh1 = baseHH + turgor * 0.85 + stretch + rebound * 1.15
+      var recoilPx = 2.6 * vScale * rec
+
+      // At exact rest (u <= 0.0005), draw one full-width intact cell [0, totalW].
+      if (u <= 0.0005) {
+        return {
+          p0: { cx: totalW * 0.5, cy: cy, hw: totalW * 0.5, hh: baseHH },
+          p1: { cx: totalW, cy: cy, hw: 0, hh: baseHH },
+          p2: { cx: totalW, cy: cy, hw: 0, hh: baseHH },
+          p1Active: 0,
+          p2Active: 0,
+          k01: 0, k12: 0,
+          seam01: { x: 0, intensity: 0, hh: baseHH },
+          seam12: { x: 0, intensity: 0, hh: baseHH },
+          cells: [
+            { x: 0, w: totalW, op: 1.0, scale: 1.0 },
+            { x: totalW, w: 0, op: 0, scale: 0.86 },
+            { x: totalW, w: 0, op: 0, scale: 0.84 }
+          ]
+        }
+      }
+
+      var w0s = totalW * 0.5 + overlap * 0.5
+      var w1s = totalW * 0.5 + overlap * 0.5
+      var w0 = mixNum(w0s, w2, sep)
+      var w1 = mixNum(w1s, w2, sep)
+      var cx0 = mixNum(w0s * 0.5, w2 * 0.5, sep) - recoilPx
+      var cx1 = mixNum(totalW - w1s * 0.5, totalW - w2 * 0.5, sep) + recoilPx
+
+      var gap01 = (cx1 - w1 * 0.5) - (cx0 + w0 * 0.5)
+      var k01 = computeBlendK(gap01, baseHH, kMax, restGap)
+      var cut01 = ((cx0 + w0 * 0.5) + (cx1 - w1 * 0.5)) * 0.5
+      var seam01 = sstep(0.04, 0.20, t) * (1.0 - sstep(0.66, 0.80, t))
+      var op1 = sstep(0.45, 0.84, t)
+
+      return {
+        p0: { cx: cx0, cy: cy, hw: w0 * 0.5, hh: hh0 },
+        p1: { cx: cx1, cy: cy, hw: w1 * 0.5, hh: hh1 },
+        p2: { cx: totalW, cy: cy, hw: 0, hh: baseHH },
+        p1Active: 1,
+        p2Active: 0,
+        k01: k01, k12: 0,
+        seam01: { x: cut01, intensity: seam01, hh: hh0 },
+        seam12: { x: 0, intensity: 0, hh: baseHH },
+        cells: [
+          { x: cx0 - w0 * 0.5, w: w0, op: 1.0, scale: 1.0 + 0.02 * rec },
+          { x: cx1 - w1 * 0.5, w: w1, op: op1, scale: 0.86 + 0.14 * op1 + 0.03 * rec },
+          { x: totalW, w: 0, op: 0, scale: 0.84 }
+        ]
+      }
+    } else {
+      var t2 = u - 1.0
+      var sep2 = smoother(0.03, 0.88, t2)
+      var rec2 = snapRecoil(t2)
+      var turgor2  =  1.35 * vScale * Math.sin(Math.PI * sstep(0.02, 0.36, t2))
+      var stretch2 = -1.15 * vScale * Math.sin(Math.PI * sstep(0.32, 0.77, t2))
+      var rebound2 =  2.85 * vScale * rec2
+      var hh0b = baseHH
+      var hh1b = baseHH + turgor2 + stretch2 + rebound2 * 0.9
+      var hh2b = baseHH + turgor2 * 0.85 + stretch2 + rebound2 * 1.15
+      var recoilPx2 = 2.6 * vScale * rec2
+
+      // Cell 0 smoothly narrows [0, w2] -> [0, w3], keeping gap01 locked at restGap.
+      var w0b = mixNum(w2, w3, sep2)
+      var cx0b = w0b * 0.5
+
+      // Cell 1 + Cell 2 emerge from [w2 + restGap, totalW] with exact -overlap union at sep2 = 0.
+      var mid12 = w2 + restGap + w2 * 0.5
+      var p1L = mixNum(w2 + restGap, w3 + restGap, sep2)
+      var p1R = mixNum(mid12 + overlap * 0.5, 2.0 * w3 + restGap, sep2)
+      var p2L = mixNum(mid12 - overlap * 0.5, 2.0 * (w3 + restGap), sep2)
+      var p2R = totalW
+
+      var w1b = p1R - p1L
+      var cx1b = (p1L + p1R) * 0.5 - recoilPx2 * 0.65
+      var w2b = p2R - p2L
+      var cx2b = (p2L + p2R) * 0.5 + recoilPx2
+
+      var gap12 = (cx2b - w2b * 0.5) - (cx1b + w1b * 0.5)
+      var k12 = computeBlendK(gap12, baseHH, kMax, restGap)
+      var cut12 = ((cx1b + w1b * 0.5) + (cx2b - w2b * 0.5)) * 0.5
+      var seam12 = sstep(0.04, 0.20, t2) * (1.0 - sstep(0.66, 0.80, t2))
+      var op2 = sstep(0.45, 0.84, t2)
+
+      return {
+        p0: { cx: cx0b, cy: cy, hw: w0b * 0.5, hh: hh0b },
+        p1: { cx: cx1b, cy: cy, hw: w1b * 0.5, hh: hh1b },
+        p2: { cx: cx2b, cy: cy, hw: w2b * 0.5, hh: hh2b },
+        p1Active: 1,
+        p2Active: 1,
+        k01: 0, k12: k12,
+        seam01: { x: 0, intensity: 0, hh: baseHH },
+        seam12: { x: cut12, intensity: seam12, hh: hh1b },
+        cells: [
+          { x: cx0b - w0b * 0.5, w: w0b, op: 1.0, scale: 1.0 },
+          { x: cx1b - w1b * 0.5, w: w1b, op: 1.0, scale: 1.0 + 0.02 * rec2 },
+          { x: cx2b - w2b * 0.5, w: w2b, op: op2, scale: 0.86 + 0.14 * op2 + 0.03 * rec2 }
+        ]
+      }
+    }
+  }
+
+  // Compatibility helpers used by CompactView and regression tests.
+  function splitCellWidth(total, count, index) {
+    if (count <= 0) return total
+    var c = mitosisState.cells[index]
+    if (c && mitosisOn && Math.abs(total - shape.width) < 1) return Math.max(0, c.w)
+    return (total - splitGap * (count - 1)) / count
+  }
+  function splitCellX(total, count, index) {
+    if (count <= 0) return 0
+    var c = mitosisState.cells[index]
+    if (c && mitosisOn && Math.abs(total - shape.width) < 1) return c.x
+    var w = (total - splitGap * (count - 1)) / count
+    return index * (w + splitGap)
+  }
+  function splitProgress(index) {
+    var c = mitosisState.cells[index]
+    return c ? c.op : 1
+  }
+
+  // Unlocked native VSync stepping: minimum 60 Hz simulation floor (MAX_SUBSTEP = 1/60),
+  // single exact native step per frame on 60 / 120 / 144 / 165 / 240+ Hz displays.
+  function advanceMitosis(dt) {
+    var remaining = Math.min(Math.max(Number(dt) || 0, 0), 0.05)
+    var maxSubstep = 1 / 60
+    while (remaining > maxSubstep) {
+      advanceMitosisStep(maxSubstep)
+      remaining -= maxSubstep
+    }
+    if (remaining > 0) advanceMitosisStep(remaining)
+  }
+  function advanceMitosisStep(dt) {
+    mitosisTime += dt
+    var speed = 1.0 / Math.max(0.2, Theme.ms(1040) / 1000.0)
+    var dir = splitTargetU > splitU ? 1 : -1
+    var next = splitU + dir * speed * dt
+    if ((dir > 0 && next >= splitTargetU) || (dir < 0 && next <= splitTargetU)) {
+      splitU = splitTargetU
+      if (splitU <= 0.0005 && splitOrder.length < 2) splitDisplayOrder = splitOrder.slice()
+    } else {
+      splitU = next
+    }
+  }
+  FrameAnimation {
+    running: island.mitosisAnimating
+    onTriggered: island.advanceMitosis(frameTime)
+  }
+
+  readonly property var mitosisState: evaluateMitosis(Math.max(1, shape.width), Math.max(1, shape.height), splitU)
+  readonly property var activeSplitOrder: splitOrder.length >= 2 ? splitOrder : splitDisplayOrder
+  readonly property int hoveredHalf: {
+    if (!halvesOn || !hovered) return -1
+    var px = hover.point.position.x
+    var n = mitosisCellCount
+    for (var i = 0; i < n; i++) {
+      var c = mitosisState.cells[i]
+      if (c && px >= c.x && px <= c.x + c.w) return i
+    }
+    return -1
+  }
+  readonly property string hoveredAgent: hoveredHalf >= 0 ? (activeSplitOrder[hoveredHalf] || "") : ""
   readonly property int hoverGrowW: mode === "compact" && hovered && !halvesOn ? 12 : 0
   readonly property int hoverGrowH: mode === "compact" && hovered && !halvesOn ? 2 : 0
 
@@ -1404,12 +1642,13 @@ Item {
           Behavior on opacity { NumberAnimation { duration: Theme.ms(260) } }
         }
 
-        // ---- Liquid Glass surface (the glass bodies of the island, its
-        // halves and the bubbles, in one liquid field). Spans the bubbles'
-        // reach on both sides; coordinates are the stage's own.
+        // ---- Liquid Glass surface (the glass bodies of the island and its
+        // side bubbles, in one liquid field). When MitosisSurface draws the
+        // center agent cells, LiquidGlass drops its center box so side bubbles
+        // (music, timer, shelf) still render cleanly in glass.
         LiquidGlass {
           id: liquid
-          visible: island.glassOn
+          visible: island.glassOn && (!island.mitosisOn || rightBubble.shown || leftBubble.shown)
           readonly property real s: Math.max(0.01, stage.scale)
           x: -padX
           y: -12
@@ -1421,18 +1660,13 @@ Item {
           readonly property real jw: shape.width * island.jelly
           readonly property real jh: -shape.height * island.jelly * 0.55
           function box(x, y, w, h) { return Qt.vector4d(x + padX - jw / 2, y + 12 - jh / 2, w + jw, h + jh) }
-          rectA: island.halvesOn ? box(0, 0, (shape.width - island.splitGap) / 2, shape.height)
-                                 : box(0, 0, shape.width, shape.height)
+          rectA: island.mitosisOn ? Qt.vector4d(0, 0, 0, 0) : box(0, 0, shape.width, shape.height)
           radA: {
-            var r = shape.radius, h = shape.height / 2, inner = Math.min(h, island.splitGap * 2.2)
-            return island.halvesOn ? Qt.vector4d(inner, inner, h, h) : Qt.vector4d(r, r, r, r)
+            var r = shape.radius
+            return Qt.vector4d(r, r, r, r)
           }
-          rectB: island.halvesOn ? box(shape.width - (shape.width - island.splitGap) / 2, 0, (shape.width - island.splitGap) / 2, shape.height)
-                                 : Qt.vector4d(0, 0, 0, 0)
-          radB: {
-            var h = shape.height / 2, inner = Math.min(h, island.splitGap * 2.2)
-            return Qt.vector4d(h, h, inner, inner)
-          }
+          rectB: Qt.vector4d(0, 0, 0, 0)
+          radB: Qt.vector4d(0, 0, 0, 0)
           function bubbleAt(b) {
             void b.x; void b.y; void b.bodyScale; void b.opacity; void stage.x; void stage.y; void stage.scale
             if (!b.visible || b.opacity < 0.02) return Qt.vector4d(0, 0, 0, 0)
@@ -1463,6 +1697,33 @@ Item {
           pull: Qt.vector4d(island.pullX + padX, island.pullY + 12, island.pullAmp, 22)
         }
 
+        // ---- GPU SDF Mitosis & Cellular Membrane surface (unclipped sibling
+        // behind `shape`, so the outer refractive membrane aura, soft shadow,
+        // and volume-conserving squash/rebound render completely unclipped).
+        MitosisSurface {
+          id: mitosisSurface
+          visible: island.mitosisOn
+          readonly property real padX: 24
+          readonly property real padY: 16
+          x: -padX
+          y: -padY
+          width: shape.width + padX * 2
+          height: shape.height + padY * 2
+
+          readonly property var ms: island.mitosisState
+          p0: Qt.vector4d(ms.p0.cx + padX, ms.p0.cy + padY, ms.p0.hw, ms.p0.hh)
+          p1: Qt.vector4d(ms.p1.cx + padX, ms.p1.cy + padY, ms.p1.hw, ms.p1.hh)
+          p2: Qt.vector4d(ms.p2.cx + padX, ms.p2.cy + padY, ms.p2.hw, ms.p2.hh)
+          blendK: Qt.vector4d(ms.k01, ms.k12, ms.p1Active, ms.p2Active)
+          seam01: Qt.vector4d(ms.seam01.x + padX, ms.seam01.intensity, ms.seam01.hh, 0)
+          seam12: Qt.vector4d(ms.seam12.x + padX, ms.seam12.intensity, ms.seam12.hh, 0)
+          params: Qt.vector4d(island.membraneOn ? 1.0 : 0.0, Theme.light ? 1.0 : 0.0, island.mitosisTime, island.hoveredHalf)
+          tint: Theme.light
+            ? Qt.rgba(Theme.bg.r, Theme.bg.g, Theme.bg.b, island.glassOn ? 0.78 : 0.96)
+            : Qt.rgba(Theme.bg.r, Theme.bg.g, Theme.bg.b, island.glassOn ? Math.max(0.68, Number(island.cfg("glassOpacity")) || 0.72) : 0.96)
+          accent: island.hoveredAgent ? island.profile(island.hoveredAgent).color : Qt.rgba(0.45, 0.88, 1.0, 1.0)
+        }
+
         // Drawn directly (no offscreen texture) so text and icons inside stay
         // pixel-sharp at fractional scales. `clip` is a scissor rectangle:
         // content keeps clear of the rounded corners.
@@ -1472,8 +1733,8 @@ Item {
           width: island.targetW
           height: island.targetH
           radius: island.targetR
-          color: island.halvesOn || island.glassOn ? "transparent" : Theme.bg
-          border.width: island.halvesOn || island.glassOn || (island.seamless && island.mode === "compact") ? 0 : 1
+          color: island.mitosisOn || island.halvesOn || island.glassOn ? "transparent" : Theme.bg
+          border.width: island.mitosisOn || island.halvesOn || island.glassOn || (island.seamless && island.mode === "compact") ? 0 : 1
           border.color: island.mode === "compact" ? Theme.edge : Theme.ink(Theme.light ? 0.14 : 0.10)
           antialiasing: true
 
@@ -1620,28 +1881,10 @@ Item {
             }
           }
 
-          // Agents at work: one pill segment per agent. At gap 0 they are
-          // exactly the whole pill, so the split and merge are seamless.
-          Repeater {
-            model: island.halvesOn ? [0, 1, 2].slice(0, island.splitCount) : []
-            delegate: Rectangle {
-              required property int modelData
-              readonly property real inner: Math.min(height / 2, island.splitGap * 2.2)
-              width: (shape.width - island.splitGap * (island.splitCount - 1)) / island.splitCount
-              height: shape.height
-              x: modelData * (width + island.splitGap)
-              readonly property bool lit: island.hoveredHalf === modelData
-              readonly property color agentTint: island.profile(island.splitOrder[modelData] || "").color
-              color: island.glassOn ? "transparent" : Theme.bg
-              border.width: lit ? 1.5 : 1
-              border.color: lit ? Qt.rgba(agentTint.r, agentTint.g, agentTint.b, 0.6) : island.glassOn || island.seamless ? "transparent" : Theme.edge
-              Behavior on border.color { ColorAnimation { duration: Theme.ms(160) } }
-              topLeftRadius: modelData === 0 ? height / 2 : inner
-              bottomLeftRadius: modelData === 0 ? height / 2 : inner
-              topRightRadius: modelData === 2 ? height / 2 : inner
-              bottomRightRadius: modelData === 2 ? height / 2 : inner
-            }
-          }
+          // Split agent pills are rendered in a single GPU SDF pass by
+          // MitosisSurface behind `shape` (with continuous liquid smin bridges
+          // and unclipped outer membrane aura); CompactView draws crisp labels
+          // and icons above, aligned frame-by-frame to mitosisState.cells.
 
           // Background press target: compact/peek expand on click.
           MouseArea {

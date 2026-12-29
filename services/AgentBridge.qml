@@ -1032,7 +1032,8 @@ Item {
           for (var i = 0; i < limits.length; i++) {
             var l = limits[i]
             var label = String(l.label || "").toLowerCase()
-            if (label.indexOf("session") !== -1 || label.indexOf("5-hour") !== -1) {
+            // Omarchy labels Codex's short limit "5h window" and Claude's "Session (5-hour)".
+            if (label.indexOf("session") !== -1 || /\b5[\s-]*h(?:ours?)?\b/.test(label)) {
               out.session = Number(l.percent); out.sessionResets = l.resetsAt || ""
             } else if (label.indexOf("week") !== -1) {
               out.weekly = Number(l.percent); out.weeklyResets = l.resetsAt || ""

@@ -127,9 +127,14 @@ Liquid Glass shots are taken with the optional [HyprGlass](#real-liquid-glass-wi
   means another agent is busy (its color) or waiting for you (orange, pulsing).
 - **Multiple agents at once**: while agents are working, the closed island divides into one equal
   segment per agent (up to three), with each agent's spinner, status and mark. One agent keeps the
-  standard compact bar; two agents receive equal halves; three agents receive equal thirds. Each
-  segment acts on its own: the one under the pointer lights up in its agent's color, and hovering
-  or clicking it opens that agent's page. When agents go idle, the segments join back into one island.
+  standard compact bar; two agents receive equal halves; three agents receive equal thirds. Cell
+  divisions (1 → 2 → 3) and merges (3 → 2 → 1) run on a GPU 2D SDF shader (`shaders/mitosis.frag`)
+  with a five-phase biological mitosis transition (internal cleavage, figure-8 constriction,
+  hourglass necking, elastic abscission) and a translucent double-layer cellular membrane
+  (`"membrane": false` switches to the plain surface), driven by native VSync (`FrameAnimation`)
+  unlocked for high-refresh monitors. Each segment acts on its own: the one under the pointer
+  lights up in its agent's color, and hovering or clicking it opens that agent's page. When agents
+  go idle, the segments coalesce smoothly back into one island.
 - **Usage**: the AI page and Home show the 5-hour and weekly limits of the agent on screen: Claude
   and Codex from Omarchy's agents panel, Antigravity from `agy -p /usage` (local, no model call;
   the quota group of the model agy is set to).
