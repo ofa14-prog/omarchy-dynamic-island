@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Compact agent activity now supports up to three simultaneous agents. The island keeps its
+  standard shape for one agent and divides the available width into equal halves or thirds for
+  two or three agents, without growing into neighboring top-bar widgets.
+- Added regression coverage for the 1/2/3-agent segment geometry and dynamic QML repeater count.
+
 ## 1.20.6
 
 - Artwork cache bounded against a media player that sends many large artwork URLs: at most 8

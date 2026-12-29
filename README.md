@@ -125,10 +125,11 @@ Liquid Glass shots are taken with the optional [HyprGlass](#real-liquid-glass-wi
   session" switch to it. It opens on the most urgent agent (waiting on you, then working) and
   goes back to that after the island closes. A dot on the closed bar, or on an agent's icon,
   means another agent is busy (its color) or waiting for you (orange, pulsing).
-- **Two agents at once**: while two different agents are working, the closed island splits into two
-  halves, one per agent (spinner, status, mark); each keeps its side while it works. The halves
-  act on their own: the one under the pointer lights up in its agent's color, and hovering or
-  clicking it opens that agent's page. When one of them goes idle the halves join back into one island.
+- **Multiple agents at once**: while agents are working, the closed island divides into one equal
+  segment per agent (up to three), with each agent's spinner, status and mark. One agent keeps the
+  standard compact bar; two agents receive equal halves; three agents receive equal thirds. Each
+  segment acts on its own: the one under the pointer lights up in its agent's color, and hovering
+  or clicking it opens that agent's page. When agents go idle, the segments join back into one island.
 - **Usage**: the AI page and Home show the 5-hour and weekly limits of the agent on screen: Claude
   and Codex from Omarchy's agents panel, Antigravity from `agy -p /usage` (local, no model call;
   the quota group of the model agy is set to).

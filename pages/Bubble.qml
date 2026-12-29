@@ -106,7 +106,7 @@ Item {
     // With Liquid Glass the island's glass surface draws this body (so it
     // can merge with the island); the bubble only holds its content.
     color: island.glassOn ? "transparent" : Theme.bg
-    border.width: island.glassOn ? 0 : 1
+    border.width: island.glassOn || island.seamless ? 0 : 1
     border.color: Theme.edge
     scale: (mouse.pressed ? 0.88 : bubble.hovered ? 1.08 : 1) * bubble.pop
     Behavior on scale {

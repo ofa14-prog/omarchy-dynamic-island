@@ -64,7 +64,7 @@ Page {
   }
 
   // ---------------------------------------------------------------- two agents
-  // Two agents at work: one per half (island.splitIsland). Each half shows
+  // Agents at work: one segment per agent (island.splitIsland). Each segment shows
   // its agent's most urgent session; clicking it opens that agent's page.
   component AgentHalf: Item {
     id: half
@@ -84,7 +84,7 @@ Page {
 
     Item {
       id: halfLead
-      x: view.edge
+      x: Math.max(5, view.edge - 2)
       width: view.lead; height: view.lead
       anchors.verticalCenter: parent.verticalCenter
       AgentSpinner {
@@ -109,10 +109,10 @@ Page {
       anchors.leftMargin: 8
       anchors.verticalCenter: parent.verticalCenter
       layoutDirection: Qt.RightToLeft
-      spacing: 6
+      spacing: 3
       Rectangle {
         visible: half.waits
-        width: 8; height: 8; radius: 4
+        width: 6; height: 6; radius: 3
         color: half.prof.color
         anchors.verticalCenter: parent.verticalCenter
         SequentialAnimation on opacity {
@@ -124,11 +124,11 @@ Page {
       }
       ShimmerText {
         anchors.verticalCenter: parent.verticalCenter
-        width: Math.min(implicitWidth, parent.width - (half.waits ? 14 : 0) - 20)
+        width: Math.max(24, Math.min(implicitWidth, parent.width - (half.waits ? 11 : 0) - 17))
         label: half.waits ? I18n.t("İzin gerekiyor")
           : half.st === "tool" && half.session && half.session.tool ? half.session.tool + "…" : I18n.t(half.look.label)
         running: half.working
-        font.pixelSize: 13
+        font.pixelSize: 11
         font.weight: Font.DemiBold
         baseColor: half.look.tone === "green" ? Theme.green : half.look.tone === "red" ? Theme.red
           : half.look.tone === "dim" ? Theme.secondary : half.prof.color
@@ -139,7 +139,7 @@ Page {
         anchors.verticalCenter: parent.verticalCenter
         source: island.logoFor(half.agentId)
         name: source ? "" : "sparkles"
-        size: 14
+        size: 12
         color: half.prof.color
         opacity: 0.9
       }
@@ -156,17 +156,15 @@ Page {
   Page {
     anchors.fill: parent
     shown: view.kind === "agent" && island.splitIsland
-    AgentHalf {
-      x: 0
-      width: (parent.width - island.splitGap) / 2
-      height: parent.height
-      agentId: island.splitOrder[0] || ""
-    }
-    AgentHalf {
-      x: parent.width - width
-      width: (parent.width - island.splitGap) / 2
-      height: parent.height
-      agentId: island.splitOrder[1] || ""
+    Repeater {
+      model: [0, 1, 2].slice(0, island.splitCount)
+      AgentHalf {
+        required property int modelData
+        x: modelData * (width + island.splitGap)
+        width: (parent.width - island.splitGap * (island.splitCount - 1)) / island.splitCount
+        height: parent.height
+        agentId: island.splitOrder[modelData] || ""
+      }
     }
   }
 

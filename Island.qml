@@ -79,6 +79,7 @@ Item {
   // ================================================================ config
 
   readonly property var defaults: ({
+    seamless: false,        // no edges while closed, to sit flush inside a bar
     hoverExpand: false,     // true: also open on hover (default: hover only grows; click opens)
     hoverDelay: 380,
     collapseDelay: 650,
@@ -207,7 +208,7 @@ Item {
     return ids.sort((a, b) => rank(a) - rank(b))
   }
   // Agents with a turn in progress (or waiting on you): two or more split
-  // the compact island in half, one agent per side.
+  // the compact island into one segment per agent.
   readonly property var workingAgents: {
     void agents.revision
     return runningAgents.filter(id => agents.pending.some(r => r.agent === id)
@@ -220,13 +221,12 @@ Item {
   onWorkingAgentsChanged: {
     var keep = splitOrder.filter(id => workingAgents.indexOf(id) !== -1)
     workingAgents.forEach(id => { if (keep.indexOf(id) === -1) keep.push(id) })
-    keep = keep.slice(0, 2)
+    keep = keep.slice(0, 3)
     if (JSON.stringify(keep) !== JSON.stringify(splitOrder)) splitOrder = keep
   }
-  // The gap between the two halves springs open and closed; while it is
-  // open the island is drawn as two pills (CompactView's halves) instead of
-  // one shape. Only in compact: opening the island always starts whole.
-  property real splitGap: splitIsland && mode === "compact" && introDone ? 8 : 0
+  // The gap between the segments springs open and closed; while it is open
+  // the island is drawn as separate pills instead of one shape.
+  property real splitGap: splitIsland && mode === "compact" && introDone ? 6 : 0
   Behavior on splitGap {
     enabled: !Theme.reduceMotion
     SpringAnimation { spring: 4; damping: 0.38; epsilon: 0.05 }
@@ -846,6 +846,7 @@ Item {
   // lights up when touched ("energy"), and its specular edge follows the
   // pointer.
   readonly property bool glassOn: cfg("glass") !== false
+  readonly property bool seamless: cfg("seamless") === true
   onGlassOnChanged: glassSetup.run()
   QtObject {
     id: glassSetup
@@ -999,16 +1000,20 @@ Item {
   readonly property int surfaceH: expandedNow || tallHold.running || !introDone ? 720
     : Math.max(topY, 0) + Math.max(compactH, 64) + 72
   readonly property bool hovered: hover.hovered
-  // Split in two, each half reacts on its own: no whole-island grow or lean;
-  // the half under the pointer lights up and hovering opens its agent.
-  readonly property int hoveredHalf: halvesOn && hovered ? (hover.point.position.x < stage.width / 2 ? 0 : 1) : -1
+  // Each segment reacts on its own: no whole-island grow or lean; the segment
+  // under the pointer lights up and hovering opens its agent.
+  readonly property int splitCount: splitIsland ? splitOrder.length : 0
+  readonly property int hoveredHalf: halvesOn && hovered && splitCount > 0
+    ? Math.min(splitCount - 1, Math.floor(hover.point.position.x / (stage.width / splitCount))) : -1
   readonly property string hoveredAgent: hoveredHalf >= 0 ? (splitOrder[hoveredHalf] || "") : ""
   readonly property int hoverGrowW: mode === "compact" && hovered && !halvesOn ? 12 : 0
   readonly property int hoverGrowH: mode === "compact" && hovered && !halvesOn ? 2 : 0
 
   readonly property int idleW: cfg("idleClock") ? Math.max(130, Math.ceil(clockMetrics.advanceWidth) + 44) : 130
   readonly property int liveW: {
-    if (splitIsland) return 352
+    // Keep the three-way activity inside the bar's central lane. The cells
+    // remain equal; labels compress before the island can touch side widgets.
+    if (splitIsland) return 360
     if (primary === "agent") return 300
     if (primary === "timer") return 236
     if (primary === "music") return 268
@@ -1468,7 +1473,7 @@ Item {
           height: island.targetH
           radius: island.targetR
           color: island.halvesOn || island.glassOn ? "transparent" : Theme.bg
-          border.width: island.halvesOn || island.glassOn ? 0 : 1
+          border.width: island.halvesOn || island.glassOn || (island.seamless && island.mode === "compact") ? 0 : 1
           border.color: island.mode === "compact" ? Theme.edge : Theme.ink(Theme.light ? 0.14 : 0.10)
           antialiasing: true
 
@@ -1615,27 +1620,26 @@ Item {
             }
           }
 
-          // Two agents at work: the pill as two halves with a gap between.
-          // At gap 0 they are exactly the whole pill, so the split and the
-          // merge are seamless.
+          // Agents at work: one pill segment per agent. At gap 0 they are
+          // exactly the whole pill, so the split and merge are seamless.
           Repeater {
-            model: island.halvesOn ? [0, 1] : []
+            model: island.halvesOn ? [0, 1, 2].slice(0, island.splitCount) : []
             delegate: Rectangle {
               required property int modelData
               readonly property real inner: Math.min(height / 2, island.splitGap * 2.2)
-              width: (shape.width - island.splitGap) / 2
+              width: (shape.width - island.splitGap * (island.splitCount - 1)) / island.splitCount
               height: shape.height
-              x: modelData === 0 ? 0 : shape.width - width
+              x: modelData * (width + island.splitGap)
               readonly property bool lit: island.hoveredHalf === modelData
               readonly property color agentTint: island.profile(island.splitOrder[modelData] || "").color
               color: island.glassOn ? "transparent" : Theme.bg
               border.width: lit ? 1.5 : 1
-              border.color: lit ? Qt.rgba(agentTint.r, agentTint.g, agentTint.b, 0.6) : island.glassOn ? "transparent" : Theme.edge
+              border.color: lit ? Qt.rgba(agentTint.r, agentTint.g, agentTint.b, 0.6) : island.glassOn || island.seamless ? "transparent" : Theme.edge
               Behavior on border.color { ColorAnimation { duration: Theme.ms(160) } }
               topLeftRadius: modelData === 0 ? height / 2 : inner
               bottomLeftRadius: modelData === 0 ? height / 2 : inner
-              topRightRadius: modelData === 1 ? height / 2 : inner
-              bottomRightRadius: modelData === 1 ? height / 2 : inner
+              topRightRadius: modelData === 2 ? height / 2 : inner
+              bottomRightRadius: modelData === 2 ? height / 2 : inner
             }
           }
 
